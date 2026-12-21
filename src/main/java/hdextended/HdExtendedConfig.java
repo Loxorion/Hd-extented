@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.9.0";
+	String VERSION = "0.10.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -298,6 +298,52 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(keyName = "cinematicLighting", name = "Cinematic lighting", section = ATMOSPHERE, position = 2,
 		description = "Adjusts contrast, warm highlights, cool shadows and soft highlight glow. Zero disables.")
 	default int cinematicLighting() { return 45; }
+
+	@Portuguese(name = "Natureza e materiais", tip = "Detalhes geométricos de vegetação e materiais, com LOD automático.")
+	@ConfigSection(name = "Nature and materials", description = "Procedural vegetation geometry and material detail with automatic LOD.", position = 10)
+	String NATURE = "nature";
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Árvores 3D", tip = "Acrescenta galhos e folhas tridimensionais a árvores reconhecidas. Zero desliga.")
+	@ConfigItem(keyName = "trees3d", name = "3D trees", section = NATURE, position = 0,
+		description = "Adds procedural branches and leaf geometry to recognized trees. Zero disables.")
+	default int trees3d() { return 45; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Grama 3D", tip = "Acrescenta tufos de grama com movimento do vento em áreas verdes próximas.")
+	@ConfigItem(keyName = "grass3d", name = "3D grass", section = NATURE, position = 1,
+		description = "Adds wind-animated grass blades on nearby green terrain.")
+	default int grass3d() { return 35; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Arbustos e flores 3D", tip = "Acrescenta folhas e pétalas a plantas reconhecidas.")
+	@ConfigItem(keyName = "plants3d", name = "3D shrubs and flowers", section = NATURE, position = 2,
+		description = "Adds leaves and petal geometry to recognized plants.")
+	default int plants3d() { return 40; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Relevo de rochas e materiais", tip = "Detalhe procedural de madeira, rocha e alvenaria, com redução pela distância.")
+	@ConfigItem(keyName = "materialDetail", name = "Rock and material relief", section = NATURE, position = 3,
+		description = "Procedural wood, rock and masonry microrelief with distance filtering.")
+	default int materialDetail() { return 40; }
+
+	@Range(min = 8, max = 28)
+	@Portuguese(name = "Distância LOD", tip = "Raio máximo de vegetação extra em quadrados. Reduz a geometria com a distância.")
+	@ConfigItem(keyName = "natureDistance", name = "Nature LOD distance", section = NATURE, position = 4,
+		description = "Maximum additional vegetation radius in tiles. Geometry complexity decreases with distance.")
+	default int natureDistance() { return 18; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Raios solares volumétricos", tip = "Intensidade da dispersão das partículas do ar, com oclusão da cena visível.")
+	@ConfigItem(keyName = "sunRays", name = "Volumetric sun rays", section = ATMOSPHERE, position = 3,
+		description = "Intensity of atmospheric light scattering with visible scene occlusion.")
+	default int sunRays() { return 40; }
+
 
 	@Portuguese(name = "Água", tip = "Material, ondas e reflexos em perspectiva")
 	@ConfigSection(name = "Water", description = "Water surface, waves and reflections in perspective.", position = 8)

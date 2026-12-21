@@ -40,7 +40,7 @@ Para compilar, use MSVC x64 com C++20, Windows SDK 10.0.26100, C++/WinRT e fxc. 
 
 ```powershell
 .\gradlew.bat --offline --max-workers=1 test --tests hdextended.ExternalControllerTest
-$exe = (Resolve-Path .\external\bin\HD-Extended-0.9.0.exe).Path
+$exe = (Resolve-Path .\external\bin\HD-Extended-0.10.0.exe).Path
 $teste = Start-Process -FilePath $exe -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput .\build\display-check.log
 Get-Content .\build\display-check.log
 $teste.ExitCode

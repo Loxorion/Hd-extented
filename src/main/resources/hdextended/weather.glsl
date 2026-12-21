@@ -1,5 +1,6 @@
 // The atmosphere uses the same world coordinates and light direction as 117 HD.
 uniform bool lightShafts;
+uniform float sunRays;
 uniform vec3 weather; // volumetric clouds, wet ground, cinematic lighting
 
 float volumeHash(vec3 p) {
@@ -137,14 +138,26 @@ vec3 cinematicScatter(vec3 color) {
     vec2 delta = source - fUv;
     float falloff = 1.0 - smoothstep(0.08, 0.48, length(delta));
     if (falloff <= 0.0) return color;
+    // Integrate a finite column of haze from the camera to the visible surface.
+    // The screen-space light ray samples determine the visible illumination
+    // of each slice; depth limits scattering in front of near geometry.
+    ivec2 pixel = clamp(ivec2(fUv * vec2(textureSize(sceneDepth,0))), ivec2(0), textureSize(sceneDepth,0)-1);
+    vec3 endpoint;
+    float distanceToSurface = worldPosition(pixel,endpoint) ? length(endpoint-cameraPosition) : 10000.0;
+    float path = min(distanceToSurface, 10000.0);
+    float slice = path / 12.0;
+    float transmission = 1.0;
     float exposure = 0.0;
-    for (int i = 1; i <= 8; ++i) {
-        vec2 q = fUv + delta * (float(i) / 8.0);
+    for (int i = 0; i < 12; ++i) {
+        float t = (float(i)+0.5)/12.0;
+        vec2 q = fUv + delta * t;
         float depth = textureLod(sceneDepth, q, 0.0).r;
-        if (depth == 0.0)
-            exposure += dot(textureLod(sceneColor, q, 0.0).rgb, LUMA);
+        float visibility = depth == 0.0 ? dot(textureLod(sceneColor, q, 0.0).rgb, LUMA) : 0.0;
+        float extinction = 1.0-exp(-slice*0.00028);
+        exposure += transmission*extinction*visibility;
+        transmission *= 1.0-extinction;
     }
-    float scattering = smoothstep(0.15, 0.85, exposure / 8.0) * falloff * weather.z * 0.14;
+    float scattering = exposure * falloff * sunRays * 0.48;
     return color + (1.0 - color) * scattering * vec3(1.0, 0.83, 0.60);
 }
 
@@ -159,5 +172,5 @@ vec3 cinematicGrade(vec3 color) {
     graded *= vec3(1.0 + 0.10 * highlightsWeight, 1.0 + 0.025 * highlightsWeight, 1.0 - 0.09 * highlightsWeight);
     vec3 glow = highlights(textureLod(sceneColor, fUv, 4.0).rgb);
     graded += (1.0 - graded) * glow * 0.12;
-    return cinematicScatter(mix(color, clamp(graded, 0.0, 1.0), weather.z));
+    return mix(color, clamp(graded, 0.0, 1.0), weather.z);
 }

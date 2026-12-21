@@ -1,4 +1,4 @@
-# HD Extended 0.9.0
+# HD Extended 0.10.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.9.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.10.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -71,6 +71,17 @@ Os controles de **Atmosphere and weather** incluem nuvens volumétricas (45%), s
 - A iluminação cinematográfica aplica contraste tonal, sombras frias, realces quentes, brilho suave e dispersão de luz solar estimada pelo céu visível, antes da interface.
 
 Nuvens e poças requerem perspectiva moderna. Nuvens também requerem o céu 117 HD. Os reflexos dependem da geometria visível na tela. Use **Comparar** para avaliar os efeitos e reduza as intensidades se necessário.
+
+### Natureza e materiais (0.10.0)
+
+Em **Nature and materials** (*Natureza e materiais*), os controles de árvores 3D (45%), grama 3D (35%), arbustos e flores 3D (40%) e relevo de materiais (40%) são independentes. O controle de distância LOD tem valor inicial de 18 quadrados. As predefinições ajustam a qualidade e o alcance.
+
+- Galhos, folhas, lâminas de grama, arbustos e pétalas são triângulos tridimensionais próprios do complemento. Usam posições de árvores e plantas reconhecidas e de terrenos verdes sem objetos na cena atual. A camada tem profundidade própria, testada contra a cena resolvida, e animação de vento. Instâncias especiais são ignoradas.
+- O LOD reduz a geometria em três níveis próximos ao jogador e suaviza a visibilidade ao aproximar-se do limite. A quantidade total de vértices e de objetos é limitada.
+- O detalhe procedural usa posição, cor e profundidade para simular fibras de madeira, granulação de rocha e juntas suaves de alvenaria. A seleção do material é aproximada e perde intensidade quando os detalhes ficam menores que um pixel.
+- **Atmosfera e clima → Raios solares volumétricos** controla a dispersão estimada em uma coluna de ar, amostrando a oclusão visível em espaço de tela. As sombras de contato e a iluminação indireta também receberam amostragem mais densa nas superfícies próximas.
+
+A geometria extra é experimental e complementa os modelos originais. Ela não participa das sombras nem dos reflexos internos do 117 HD. Nenhum arquivo de produção do 117 HD foi alterado. Os efeitos dependem da perspectiva moderna e da profundidade disponível; materiais e vegetação podem exigir ajustes visuais e de desempenho no jogo.
 
 ### FPS do jogo
 
@@ -195,8 +206,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.9.0.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.9.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.10.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.10.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

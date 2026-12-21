@@ -25,7 +25,12 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
-		int mist, start = 28, clouds, wetness, cinematic;
+		int mist, start = 28, clouds, wetness, cinematic, rays, relief, trees, grass, plants;
+		public int sunRays() { return rays; }
+		public int materialDetail() { return relief; }
+		public int trees3d() { return trees; }
+		public int grass3d() { return grass; }
+		public int plants3d() { return plants; }
 		public int volumetricClouds() { return clouds; }
 		public int wetSurfaces() { return wetness; }
 		public int cinematicLighting() { return cinematic; }
@@ -296,6 +301,7 @@ public final class PresentationGpuCheck {
 			checkMist();
 			checkHorizon();
 			checkWeather();
+			checkNature();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -380,12 +386,64 @@ public final class PresentationGpuCheck {
 			new float[]{ 0, -.2f, .98f });
 		ByteBuffer shaftsBase = original();
 		ByteBuffer graded = measure("cinematic-grade", shaftsBase, false);
+		settings.rays = 100;
 		ByteBuffer shafts = measure("cinematic-sun-scattering", graded, true);
 		int edge = ((H / 2 - 16) * W + W / 2) * 4;
 		assertTrue("visible sunlight scatters along the foreground edge",
 			(shafts.get(edge + 1) & 255) > (graded.get(edge + 1) & 255));
 		pass.setAtmosphere(null);
-		settings.cinematic = 0;
+		settings.cinematic = settings.rays = 0;
+		assertFalse(draw(true));
+	}
+
+
+	private void checkNature() throws Exception {
+		settings.trees = settings.grass = settings.plants = 100;
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glClearColor(.31f,.37f,.40f,1);
+		glClearDepth(0);
+		glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+		pass.setAtmosphere(new float[]{.32f,.45f,.65f});
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{.3f,-.9f,.3f});
+		var anchors=java.util.List.of(
+			new NatureScene.Anchor(NatureScene.Kind.TREE,-100,100,700,320,95,12,0,0x577638),
+			new NatureScene.Anchor(NatureScene.Kind.GRASS,90,140,550,40,25,35,0,0x698c3f),
+			new NatureScene.Anchor(NatureScene.Kind.SHRUB,140,140,700,90,35,67,0,0x698c3f),
+			new NatureScene.Anchor(NatureScene.Kind.FLOWER,0,140,500,55,25,23,0,0x698c3f));
+		pass.updateNature(new NatureScene.Snapshot(0,0,anchors));
+		ByteBuffer bare=original();
+		ByteBuffer grown=measure("nature-3d",bare,true);
+		assertNotEquals(bare,grown);
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,2.0f,new float[]{.3f,-.9f,.3f});
+		ByteBuffer moving=measure("nature-wind",grown,true);
+		assertNotEquals(grown,moving);
+		settings.preview=HdExtendedConfig.Preview.SPLIT;
+		ByteBuffer compared=measure("nature-compare",bare,true);
+		for (int y=0;y<H;y++) for (int x=0;x<W/2-2;x++)
+			assertEquals(rgb(bare,(y*W+x)*4),rgb(compared,(y*W+x)*4));
+		settings.preview=HdExtendedConfig.Preview.NORMAL;
+
+		// A nearer opaque plane hides every additional triangle.
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glClearDepth(.95);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		assertTrue(draw(true));
+		ByteBuffer hidden=BufferUtils.createByteBuffer(W*H*4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,hidden);
+		assertEquals(bare,hidden);
+		settings.trees=settings.grass=settings.plants=0;
+		pass.updateNature(NatureScene.Snapshot.EMPTY);
+		settings.relief=100;
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{.3f,-.9f,.3f});
+		glClearDepth(.5+50.0/540);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		measure("material-relief",bare,true);
+		settings.relief=0;
+		pass.setAtmosphere(null);
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{0,-1,0});
 		assertFalse(draw(true));
 	}
 
