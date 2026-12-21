@@ -25,7 +25,7 @@ import rs117.hd.api.ScenePresentationHost;
 
 @Slf4j
 @PluginDescriptor(
-	name = "HD Extended",
+	name = HdExtendedConfig.DISPLAY_NAME,
 	configName = "hdextended",
 	description = "v" + HdExtendedConfig.VERSION + " • Requires active 117 HD. Water, lighting, FSR 1 and frame interpolation.",
 	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr", "fsr", "interpolation" },
@@ -93,7 +93,7 @@ public class HdExtendedPlugin extends Plugin {
 		} catch (PluginInstantiationException e) {
 			log.warn("Failed to stop HD Extended", e);
 		}
-		notifier.notify(pt() ? "Ative o 117 HD antes do HD Extended." : "Enable 117 HD before HD Extended.");
+		notifier.notify(pt() ? "Ative o 117 HD antes do 117hd Extended." : "Enable 117 HD before 117hd Extended.");
 	}
 
 	private boolean pt() {
@@ -195,8 +195,8 @@ public class HdExtendedPlugin extends Plugin {
 			case "EXIT":
 				settings.setConfiguration(GROUP, "externalEnabled", false);
 				if ("ERROR".equals(message))
-					notifier.notify(pt() ? "HD Extended desativou o processamento externo. Confira o log do DEV."
-						: "HD Extended disabled external processing. Check the DEV log.");
+					notifier.notify(pt() ? "117hd Extended desativou o processamento externo. Confira o log do DEV."
+						: "117hd Extended disabled external processing. Check the DEV log.");
 				break;
 			default:
 				if (message.startsWith("KEY_BUSY "))

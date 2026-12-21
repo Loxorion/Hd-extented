@@ -47,7 +47,7 @@ public class GraphicsPanelTest {
 		create.setAccessible(true);
 		var init = type.getDeclaredMethod("init", descriptor);
 		init.setAccessible(true);
-		init.invoke(panel, create.newInstance("HD Extended", "DEV", new String[0], config, settings.getConfigDescriptor(config)));
+		init.invoke(panel, create.newInstance(HdExtendedConfig.DISPLAY_NAME, "DEV", new String[0], config, settings.getConfigDescriptor(config)));
 		return panel;
 	}
 
@@ -82,6 +82,18 @@ public class GraphicsPanelTest {
 		return null;
 	}
 
+	private JButton twitchButton(Container root) {
+		for (Component child : root.getComponents()) {
+			if (child instanceof JButton && "hdextended.twitch".equals(child.getName()))
+				return (JButton) child;
+			if (child instanceof Container) {
+				JButton button = twitchButton((Container) child);
+				if (button != null) return button;
+			}
+		}
+		return null;
+	}
+
 	private void check(String... names) {
 		List<String> strings = new ArrayList<>();
 		collect(nativePanel, strings);
@@ -90,7 +102,8 @@ public class GraphicsPanelTest {
 
 	@Test public void nativePanelIsLocalizedWithoutChangingKeys() throws Exception {
 		assertEquals(Language.ENGLISH, new HdExtendedConfig() {}.language());
-		GraphicsPanel view = new GraphicsPanel(config, settings);
+		var clicked = new java.util.concurrent.atomic.AtomicReference<String>();
+		GraphicsPanel view = new GraphicsPanel(config, settings, clicked::set);
 		doAnswer(i -> {
 			language = Language.valueOf(i.getArgument(2));
 			view.refresh();
@@ -103,7 +116,12 @@ public class GraphicsPanelTest {
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
 			});
 			SwingUtilities.invokeAndWait(() -> {
-				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Atmosphere and weather", "Volumetric clouds", "Cinematic lighting", "Volumetric sun rays", "Temporal antialiasing", "Adaptive 4K quality", "Auto exposure", "Night lighting", "SDR/HDR output", "Fire and lighting", "Fire lighting", "Flame glow", "Fire shadows", "Heat distortion", "Embers and sparks", "Fire smoke", "Fire reflections", "Save", "Load", "Import…", "Export…");
+				check(HdExtendedConfig.DISPLAY_NAME + " v" + HdExtendedConfig.VERSION, "Language", "Water", "Atmosphere and weather", "Volumetric clouds", "Cinematic lighting", "Volumetric sun rays", "Temporal antialiasing", "Adaptive 4K quality", "Auto exposure", "Night lighting", "SDR/HDR output", "Fire and lighting", "Fire lighting", "Flame glow", "Fire shadows", "Heat distortion", "Embers and sparks", "Fire smoke", "Fire reflections", "Save", "Load", "Import…", "Export…", "Desenvolvido por Loxorion.", "Twitch.tv/Loxorion");
+				JButton twitch = twitchButton(nativePanel);
+				assertNotNull(twitch);
+				assertEquals("About", ((javax.swing.border.TitledBorder) ((JPanel) twitch.getParent()).getBorder()).getTitle());
+				twitch.doClick();
+				assertEquals("https://www.twitch.tv/Loxorion", clicked.get());
 				view.timing("4321 8333 60 3");
 				check("<html>Capture → output 4.3 ms<br>P95 interval 8.3 ms</html>");
 				var row = findLimit(nativePanel);
@@ -120,7 +138,8 @@ public class GraphicsPanelTest {
 			});
 			SwingUtilities.invokeAndWait(() -> {
 				check("<html>Captura → saída 4,3 ms<br>Intervalo P95 8,3 ms</html>");
-				check("Idioma", "Água", "Atmosfera e clima", "Nuvens volumétricas", "Iluminação cinematográfica", "Raios solares volumétricos", "Antialiasing temporal", "Qualidade adaptativa 4K", "Exposição automática", "Iluminação noturna", "Saída SDR/HDR", "Fogo e iluminação", "Luz do fogo", "Brilho das chamas", "Sombras do fogo", "Distorção térmica", "Brasas e faíscas", "Fumaça", "Reflexos do fogo", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
+				check("Idioma", "Água", "Atmosfera e clima", "Nuvens volumétricas", "Iluminação cinematográfica", "Raios solares volumétricos", "Antialiasing temporal", "Qualidade adaptativa 4K", "Exposição automática", "Iluminação noturna", "Saída SDR/HDR", "Fogo e iluminação", "Luz do fogo", "Brilho das chamas", "Sombras do fogo", "Distorção térmica", "Brasas e faíscas", "Fumaça", "Reflexos do fogo", "Desenvolvido por Loxorion.", "Twitch.tv/Loxorion", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
+				assertEquals("Sobre", ((javax.swing.border.TitledBorder) ((JPanel) twitchButton(nativePanel).getParent()).getBorder()).getTitle());
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }

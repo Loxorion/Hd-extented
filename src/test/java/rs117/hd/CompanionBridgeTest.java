@@ -14,7 +14,7 @@ public class CompanionBridgeTest {
 	@Test
 	public void companionDependsOn117Hd() {
 		PluginDescriptor descriptor = HdExtendedPlugin.class.getAnnotation(PluginDescriptor.class);
-		Assert.assertEquals("HD Extended", descriptor.name());
+		Assert.assertEquals("117hd Extended", descriptor.name());
 		Assert.assertEquals("hdextended", descriptor.configName());
 		Assert.assertEquals(0, descriptor.conflicts().length);
 		Assert.assertEquals(HdPlugin.class, HdExtendedPlugin.class.getAnnotation(PluginDependency.class).value());

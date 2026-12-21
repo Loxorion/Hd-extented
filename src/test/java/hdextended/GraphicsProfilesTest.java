@@ -25,6 +25,8 @@ public class GraphicsProfilesTest {
 			props.load(input);
 		}
 		assertEquals(props.getProperty("version"), HdExtendedConfig.VERSION);
+		assertEquals(HdExtendedConfig.DISPLAY_NAME, props.getProperty("displayName"));
+		assertEquals("Loxorion", props.getProperty("author"));
 	}
 
 	@Test public void presetsAndScaleLimits() {

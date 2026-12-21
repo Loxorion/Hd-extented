@@ -9,7 +9,8 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.13.0";
+	String DISPLAY_NAME = "117hd Extended";
+	String VERSION = "0.13.1";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -24,8 +25,8 @@ public interface HdExtendedConfig extends Config {
 		@Override public String toString() { return label; }
 	}
 
-	@Portuguese(name = "HD Extended v" + VERSION, tip = "Idioma e perfis gráficos do HD Extended e do 117 HD.")
-	@ConfigSection(name = "HD Extended v" + VERSION, description = "Language and graphics profiles for HD Extended and 117 HD.", position = -2)
+	@Portuguese(name = DISPLAY_NAME + " v" + VERSION, tip = "Idioma e perfis gráficos do 117hd Extended e do 117 HD.")
+	@ConfigSection(name = DISPLAY_NAME + " v" + VERSION, description = "Language and graphics profiles for 117hd Extended and 117 HD.", position = -2)
 	String PROFILES = "profiles";
 
 	@Portuguese(name = "Idioma", tip = "Salvo neste perfil do RuneLite. Importar gráficos preserva o idioma.")
@@ -131,11 +132,11 @@ public interface HdExtendedConfig extends Config {
 		}
 	}
 
-	@Portuguese(name = "Visualização", tip = "Comparar mostra 117 HD à esquerda e HD Extended à direita.")
+	@Portuguese(name = "Visualização", tip = "Comparar mostra 117 HD à esquerda e 117hd Extended à direita.")
 	@ConfigItem(
 		keyName = "preview",
 		name = "View",
-		description = "Compare shows 117 HD on the left and HD Extended on the right.",
+		description = "Compare shows 117 HD on the left and 117hd Extended on the right.",
 		position = 0
 	)
 	default Preview preview() {

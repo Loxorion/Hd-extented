@@ -223,7 +223,7 @@ struct Window {
     Window(bool overlay, int x,int y,int width,int height) {
         DWORD style=WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW;
         if(overlay) style|=WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOREDIRECTIONBITMAP;
-        handle=check_pointer(CreateWindowExW(style,L"HDExternalView",L"HD Extended Externo",
+        handle=check_pointer(CreateWindowExW(style,L"HDExternalView",L"117hd Extended Externo",
             WS_POPUP,x,y,width,height,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr));
     }
     Window(const Window&)=delete;

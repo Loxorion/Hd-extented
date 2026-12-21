@@ -23,11 +23,14 @@ import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.ConfigSection;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.util.LinkBrowser;
 import rs117.hd.HdPluginConfig;
 
 /** RuneLite 1.13 uses static annotation labels. Scope the live translation to our own language row. */
 final class GraphicsPanel implements AutoCloseable {
+	private static final String TWITCH_URL = "https://www.twitch.tv/Loxorion";
 	private final HdExtendedConfig config;
+	private final Consumer<String> browse;
 	private final ConfigManager manager;
 	private final GraphicsProfiles profiles;
 	private WeakReference<Container> panel = new WeakReference<>(null);
@@ -50,7 +53,12 @@ final class GraphicsPanel implements AutoCloseable {
 	};
 
 	GraphicsPanel(HdExtendedConfig config, ConfigManager manager) {
+		this(config, manager, LinkBrowser::browse);
+	}
+
+	GraphicsPanel(HdExtendedConfig config, ConfigManager manager, Consumer<String> browse) {
 		this.config = config;
+		this.browse = browse;
 		timingExpiry.setRepeats(false);
 		timingLabel.setVisible(false);
 		timingLabel.setName("hdextended.timing");
@@ -326,7 +334,7 @@ final class GraphicsPanel implements AutoCloseable {
 
 	private void buttons(Container section, boolean pt, boolean active) {
 		for (Component c : section.getComponents())
-			if ("hdextended.profiles".equals(c.getName())) section.remove(c);
+			if ("hdextended.profiles".equals(c.getName()) || "hdextended.about".equals(c.getName())) section.remove(c);
 		if (!active) return;
 		JPanel grid = new JPanel(new GridLayout(2, 2, 4, 4));
 		grid.setName("hdextended.profiles");
@@ -339,6 +347,22 @@ final class GraphicsPanel implements AutoCloseable {
 			grid.add(button);
 		}
 		section.add(grid);
+		section.add(aboutPanel(pt));
+	}
+
+	private JPanel aboutPanel(boolean pt) {
+		var about = new JPanel(new GridLayout(2, 1, 0, 4));
+		about.setName("hdextended.about");
+		about.setOpaque(false);
+		about.setBorder(BorderFactory.createTitledBorder(pt ? "Sobre" : "About"));
+		about.add(new JLabel("Desenvolvido por Loxorion.", SwingConstants.CENTER));
+		var link = new JButton("Twitch.tv/Loxorion");
+		link.setName("hdextended.twitch");
+		link.setToolTipText(TWITCH_URL);
+		link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+		link.addActionListener(e -> browse.accept(TWITCH_URL));
+		about.add(link);
+		return about;
 	}
 
 	private void choose(JButton owner, boolean pt, boolean save, boolean local) {
@@ -358,10 +382,10 @@ final class GraphicsPanel implements AutoCloseable {
 				return;
 			}
 			JFileChooser chooser = new JFileChooser(folder.toFile());
-			chooser.setDialogTitle("HD Extended • " + owner.getText());
-			chooser.setFileFilter(new FileNameExtensionFilter("HD Extended (*.json)", "json"));
+			chooser.setDialogTitle(HdExtendedConfig.DISPLAY_NAME + " • " + owner.getText());
+			chooser.setFileFilter(new FileNameExtensionFilter(HdExtendedConfig.DISPLAY_NAME + " (*.json)", "json"));
 			chooser.setAcceptAllFileFilterUsed(false);
-			if (save) chooser.setSelectedFile(folder.resolve("HD Extended.json").toFile());
+			if (save) chooser.setSelectedFile(folder.resolve("117hd Extended.json").toFile());
 			int result = save ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
 			if (closed || result != JFileChooser.APPROVE_OPTION) return;
 			Path file = chooser.getSelectedFile().toPath();
@@ -373,8 +397,8 @@ final class GraphicsPanel implements AutoCloseable {
 				profiles.save(file, replace);
 			} else {
 				var values = profiles.read(file);
-				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do HD Extended e do 117 HD?"
-					: "Apply HD Extended and 117 HD graphics settings?")) return;
+				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do 117hd Extended e do 117 HD?"
+					: "Apply 117hd Extended and 117 HD graphics settings?")) return;
 				profiles.apply(manager, values);
 				previousCustom = null;
 				syncInputs();
@@ -383,12 +407,12 @@ final class GraphicsPanel implements AutoCloseable {
 			JOptionPane.showMessageDialog(owner, save
 				? (pt ? "Não foi possível salvar o arquivo." : "Could not save the file.")
 				: (pt ? "Confira o arquivo e o formato do perfil gráfico." : "Check the graphics profile file and format."),
-				"HD Extended", JOptionPane.ERROR_MESSAGE);
+				HdExtendedConfig.DISPLAY_NAME, JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
 	private boolean confirm(Component parent, String message) {
-		return JOptionPane.showConfirmDialog(parent, message, "HD Extended", JOptionPane.YES_NO_OPTION)
+		return JOptionPane.showConfirmDialog(parent, message, HdExtendedConfig.DISPLAY_NAME, JOptionPane.YES_NO_OPTION)
 			== JOptionPane.YES_OPTION && !closed;
 	}
 
