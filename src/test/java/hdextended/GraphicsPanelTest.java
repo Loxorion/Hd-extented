@@ -103,7 +103,7 @@ public class GraphicsPanelTest {
 	@Test public void nativePanelIsLocalizedWithoutChangingKeys() throws Exception {
 		assertEquals(Language.ENGLISH, new HdExtendedConfig() {}.language());
 		var clicked = new java.util.concurrent.atomic.AtomicReference<String>();
-		GraphicsPanel view = new GraphicsPanel(config, settings, clicked::set);
+		GraphicsPanel view = new GraphicsPanel(new com.google.gson.Gson(), config, settings, clicked::set);
 		doAnswer(i -> {
 			language = Language.valueOf(i.getArgument(2));
 			view.refresh();

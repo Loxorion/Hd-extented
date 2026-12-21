@@ -13,7 +13,7 @@ import static org.mockito.Mockito.*;
 
 public class GraphicsProfilesTest {
 	@Rule public TemporaryFolder folder = new TemporaryFolder();
-	private final GraphicsProfiles profiles = new GraphicsProfiles(new HdExtendedConfig() {
+	private final GraphicsProfiles profiles = new GraphicsProfiles(new com.google.gson.Gson(), new HdExtendedConfig() {
 		public int waves() { return 89; }
 		public boolean externalEnabled() { return true; }
 		public Language language() { return Language.PORTUGUESE; }

@@ -1,5 +1,6 @@
 package hdextended;
 
+import com.google.gson.Gson;
 import hdextended.HdExtendedConfig.Language;
 import hdextended.HdExtendedConfig.Portuguese;
 import java.awt.AWTEvent;
@@ -52,11 +53,11 @@ final class GraphicsPanel implements AutoCloseable {
 		if (isLanguage(child)) SwingUtilities.invokeLater(() -> attach(child));
 	};
 
-	GraphicsPanel(HdExtendedConfig config, ConfigManager manager) {
-		this(config, manager, LinkBrowser::browse);
+	GraphicsPanel(Gson gson, HdExtendedConfig config, ConfigManager manager) {
+		this(gson, config, manager, LinkBrowser::browse);
 	}
 
-	GraphicsPanel(HdExtendedConfig config, ConfigManager manager, Consumer<String> browse) {
+	GraphicsPanel(Gson gson, HdExtendedConfig config, ConfigManager manager, Consumer<String> browse) {
 		this.config = config;
 		this.browse = browse;
 		timingExpiry.setRepeats(false);
@@ -66,7 +67,7 @@ final class GraphicsPanel implements AutoCloseable {
 		colorLabel.setVisible(false);
 		colorLabel.setForeground(new java.awt.Color(121, 218, 195));
 		this.manager = manager;
-		profiles = new GraphicsProfiles(config, manager.getConfig(HdPluginConfig.class));
+		profiles = new GraphicsProfiles(gson, config, manager.getConfig(HdPluginConfig.class));
 		preset.addActionListener(e -> selectPreset((RenderPreset) preset.getSelectedItem()));
 	}
 

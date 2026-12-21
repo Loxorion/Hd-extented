@@ -1,6 +1,6 @@
 package hdextended;
 
-import com.google.gson.GsonBuilder;
+import com.google.gson.Gson;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.io.IOException;
@@ -35,10 +35,12 @@ final class GraphicsProfiles {
 		"zoneStreaming", "wireframe");
 
 	private final Map<String, Method> fields = new TreeMap<>();
+	private final Gson gson;
 	private final HdExtendedConfig extended;
 	private final HdPluginConfig hd;
 
-	GraphicsProfiles(HdExtendedConfig extended, HdPluginConfig hd) {
+	GraphicsProfiles(Gson gson, HdExtendedConfig extended, HdPluginConfig hd) {
+		this.gson = gson.newBuilder().setPrettyPrinting().create();
 		this.extended = extended;
 		this.hd = hd;
 		register("hdextended", HdExtendedConfig.class);
@@ -100,7 +102,7 @@ final class GraphicsProfiles {
 		var data = new LinkedHashMap<String, Object>();
 		data.put("format", FORMAT);
 		data.put("settings", snapshot());
-		String json = new GsonBuilder().setPrettyPrinting().create().toJson(data);
+		String json = gson.toJson(data);
 		Path temp = Files.createTempFile(file.toAbsolutePath().getParent(), "hdextended-", ".tmp");
 		try {
 			Files.writeString(temp, json, StandardCharsets.UTF_8);

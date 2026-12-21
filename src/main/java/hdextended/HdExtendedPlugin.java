@@ -1,5 +1,6 @@
 package hdextended;
 
+import com.google.gson.Gson;
 import com.google.inject.Provides;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -42,6 +43,7 @@ public class HdExtendedPlugin extends Plugin {
 	@Inject private Client client;
 	@Inject private Notifier notifier;
 	@Inject private ConfigManager settings;
+	@Inject private Gson gson;
 	@Inject private PluginManager plugins;
 	@Inject private OverlayManager overlays;
 	private OutputCounter counter;
@@ -65,7 +67,7 @@ public class HdExtendedPlugin extends Plugin {
 		}
 		counter = new OutputCounter(client, overlays);
 		counter.start();
-		panel = new GraphicsPanel(config, settings);
+		panel = new GraphicsPanel(gson, config, settings);
 		var root = SwingUtilities.getRootPane(client.getCanvas());
 		panel.start(root == null ? null : root.getContentPane());
 		display = new ExternalController(this::onDisplayEvent);
