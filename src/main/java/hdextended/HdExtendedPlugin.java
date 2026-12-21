@@ -127,12 +127,15 @@ public class HdExtendedPlugin extends Plugin {
 	@Subscribe
 	public void onProfileChanged(ProfileChanged event) {
 		if (panel != null) panel.refresh();
+		if (presentation != null) host.refreshFrameRate();
 		applyProfile();
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event) {
 		if (!GROUP.equals(event.getGroup())) return;
+		if (presentation != null && ("frameMode".equals(event.getKey()) || "fpsLimit".equals(event.getKey())))
+			host.refreshFrameRate();
 		GraphicsPanel current = panel;
 		if (current != null) {
 			if ("language".equals(event.getKey())) current.refresh();

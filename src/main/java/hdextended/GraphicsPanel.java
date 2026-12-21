@@ -79,7 +79,7 @@ final class GraphicsPanel implements AutoCloseable {
 	}
 
 	void settingsChanged(String key) {
-		if (!RenderPreset.controls(key) && !key.startsWith("external") && !"frameGeneration".equals(key)) return;
+		if (!RenderPreset.controls(key) && !key.startsWith("external") && !"frameGeneration".equals(key) && !"frameMode".equals(key)) return;
 		SwingUtilities.invokeLater(() -> {
 			if (closed || pending || panel.get() == null) return;
 			pending = true;
@@ -159,6 +159,8 @@ final class GraphicsPanel implements AutoCloseable {
 							localizeOptions(box, pt);
 							if ("renderScale".equals(item.keyName())) scalePanel(label.getParent().getParent(), pt, active);
 						}
+					} else if (input instanceof JSpinner && "fpsLimit".equals(item.keyName())) {
+						label.getParent().setVisible(!active || config.frameMode() == HdExtendedConfig.FrameMode.LIMITED);
 					} else if (input instanceof JSpinner && "customScale".equals(item.keyName())) {
 						label.getParent().setVisible(!active || config.renderScale() == HdExtendedConfig.RenderScale.CUSTOM);
 					}
@@ -182,6 +184,8 @@ final class GraphicsPanel implements AutoCloseable {
 			if (value instanceof RenderPreset) return ((RenderPreset) value).portuguese;
 			if (value == HdExtendedConfig.RenderScale.CUSTOM) return "Personalizada";
 			if (value == HdExtendedConfig.RenderScale.NATIVE) return "Nativa 100%";
+			if (value == HdExtendedConfig.FrameMode.UNLOCKED) return "Livre";
+			if (value == HdExtendedConfig.FrameMode.LIMITED) return "Limitado";
 			if (value == HdExtendedConfig.Preview.SPLIT) return "Comparar";
 			if (value == HdExtendedConfig.FrameGeneration.OFF) return "Desligado";
 			if (value == HdExtendedConfig.Reconstruction.STANDARD) return "Padrão";

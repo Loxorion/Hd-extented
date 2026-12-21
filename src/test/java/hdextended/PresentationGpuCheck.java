@@ -25,6 +25,9 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
+		int mist, start = 28;
+		public int softMist() { return mist; }
+		public int mistStart() { return start; }
 		boolean trace;
 		public boolean traceBed() { return trace; }
 		RenderScale scale = RenderScale.INHERIT;
@@ -285,11 +288,50 @@ public final class PresentationGpuCheck {
 			checkLighting();
 			checkWater();
 			checkMaterial();
+			checkMist();
 			checkHorizon();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
 		}
+	}
+
+	private int mistSample(double tiles, int x) {
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glClearColor(.2f, .2f, .2f, 1f);
+		glClearDepth(tiles == 0 ? 0 : .5 + 50.0 / (128 * tiles));
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		assertTrue(draw(true));
+		ByteBuffer pixel = BufferUtils.createByteBuffer(4);
+		glReadPixels(x, H / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+		assertEquals(GL_NO_ERROR, glGetError());
+		return pixel.get(2) & 255;
+	}
+
+	private void checkMist() {
+		int center = W / 2;
+		pass.setAtmosphere(new float[] { .32f, .45f, .65f });
+		settings.mist = 18;
+		assertFalse(draw(false));
+		int near = mistSample(10, center);
+		assertEquals(51, near);
+		assertEquals(near, mistSample(0, center));
+		int far = mistSample(90, center);
+		assertTrue(far > near);
+		settings.start = 110;
+		assertEquals(near, mistSample(90, center));
+		settings.start = 28;
+		settings.mist = 100;
+		int dense = mistSample(90, center);
+		assertTrue(dense > far);
+		settings.preview = HdExtendedConfig.Preview.SPLIT;
+		assertEquals(near, mistSample(90, W / 4));
+		assertTrue(mistSample(90, 3 * W / 4) > near);
+		settings.preview = HdExtendedConfig.Preview.NORMAL;
+		pass.setAtmosphere(null);
+		assertFalse(draw(true));
+		settings.mist = 0;
+		System.out.printf("GPU mist near/sky=%d, far 18%%=%d, far 100%%=%d, start and split OK%n", near, far, dense);
 	}
 
 	private static String shaderBody(String path) throws Exception {

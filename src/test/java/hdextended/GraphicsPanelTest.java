@@ -16,8 +16,10 @@ import static org.mockito.Mockito.*;
 
 public class GraphicsPanelTest {
 	private final ConfigManager settings = mock(ConfigManager.class);
+	private HdExtendedConfig.FrameMode mode = HdExtendedConfig.FrameMode.INHERIT;
 	private Language language = Language.ENGLISH;
 	private final HdExtendedConfig config = new HdExtendedConfig() {
+		@Override public FrameMode frameMode() { return mode; }
 		@Override public Language language() { return language; }
 	};
 	private Container nativePanel;
@@ -25,6 +27,7 @@ public class GraphicsPanelTest {
 	// Exercise RuneLite's pinned ConfigPanel without starting a client or using a live profile.
 	private Container buildPanel() throws ReflectiveOperationException {
 		when(settings.getConfigDescriptor(config)).thenCallRealMethod();
+		when(settings.getConfiguration("hdextended", "frameMode")).thenReturn("INHERIT");
 		when(settings.getConfiguration("hdextended", "renderScale")).thenReturn("INHERIT");
 		when(settings.getConfiguration("hdextended", "preview")).thenReturn("NORMAL");
 		when(settings.getConfiguration("hdextended", "frameGeneration")).thenReturn("OFF");
@@ -67,6 +70,17 @@ public class GraphicsPanelTest {
 		return null;
 	}
 
+	private Container findLimit(Container root) {
+		for (Component c : root.getComponents()) {
+			if (c instanceof JLabel && "FPS limit".equals(((JLabel) c).getText())) return root;
+			if (c instanceof Container) {
+				var row = findLimit((Container) c);
+				if (row != null) return row;
+			}
+		}
+		return null;
+	}
+
 	private void check(String... names) {
 		List<String> strings = new ArrayList<>();
 		collect(nativePanel, strings);
@@ -89,11 +103,20 @@ public class GraphicsPanelTest {
 			});
 			SwingUtilities.invokeAndWait(() -> {
 				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Save", "Load", "Import…", "Export…");
+				var row = findLimit(nativePanel);
+				assertNotNull(row);
+				assertFalse(row.isVisible());
+				mode = HdExtendedConfig.FrameMode.LIMITED;
+				view.translate(nativePanel, false, true);
+				assertTrue(row.isVisible());
+				mode = HdExtendedConfig.FrameMode.VSYNC;
+				view.translate(nativePanel, false, true);
+				assertFalse(row.isVisible());
 				findLanguage(nativePanel).setSelectedItem(Language.PORTUGUESE);
 				verify(settings).setConfiguration("hdextended", "language", "PORTUGUESE");
 			});
 			SwingUtilities.invokeAndWait(() -> {
-				check("Idioma", "Água", "Predefinição", "Escala", "Visibilidade ao longe", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
+				check("Idioma", "Água", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
@@ -102,7 +125,7 @@ public class GraphicsPanelTest {
 				check("Idioma", "Água", "Salvar", "Voltar");
 				findLanguage(nativePanel).setSelectedItem(Language.ENGLISH);
 			});
-			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Preset", "Scale", "Horizon clarity", "Save", "Sharpness", "Adaptive multiplier"));
+			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Preset", "Scale", "Horizon clarity", "Soft mist", "Mist start", "Game FPS", "FPS mode", "FPS limit", "Save", "Sharpness", "Adaptive multiplier"));
 		} finally {
 			SwingUtilities.invokeAndWait(view::close);
 		}

@@ -4,6 +4,21 @@ package rs117.hd.api;
 public interface ScenePresentationEffect {
 	void initialize();
 
+	/** A temporary renderer setting. Null keeps the host's own FPS options. */
+	final class FrameRate {
+		public final boolean vsync;
+		public final int target;
+
+		public FrameRate(boolean vsync, int target) {
+			this.vsync = vsync;
+			this.target = target;
+		}
+	}
+	default FrameRate frameRate() { return null; }
+
+	/** Linear horizon color for this frame. Null disables atmospheric mist. */
+	default void setAtmosphere(float[] horizon) {}
+
 	/** Transient scene size override. The host still owns its buffers and UI. */
 	default float renderScale(float original, int viewportHeight) { return original; }
 

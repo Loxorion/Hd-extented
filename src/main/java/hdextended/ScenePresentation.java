@@ -24,6 +24,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final WaterBed bed = new WaterBed();
 	private int originX, originZ;
 	private float time;
+	private final float[] mistColor = new float[3];
+	private boolean hasHorizon;
 	private final float[] sunlight = { 0, -1, 0 };
 	private int lastWaterSettings = -1;
 	private PresentationProgram program = new PresentationProgram(false);
@@ -53,6 +55,20 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override public float horizonClarity() { return percent(config.horizonClarity()) / 100f; }
 	@Override public boolean compareHorizon() { return config.preview() == Preview.SPLIT; }
+
+	@Override public FrameRate frameRate() {
+		switch (config.frameMode()) {
+			case VSYNC: return new FrameRate(true, 0);
+			case UNLOCKED: return new FrameRate(false, 0);
+			case LIMITED: return new FrameRate(false, Math.max(1, Math.min(999, config.fpsLimit())));
+			default: return null;
+		}
+	}
+
+	@Override public void setAtmosphere(float[] horizon) {
+		hasHorizon = horizon != null;
+		if (hasHorizon) System.arraycopy(horizon, 0, mistColor, 0, 3);
+	}
 
 	private void reportResolution(int[] scene, int[] viewport) {
 		if (scene[0] == inputWidth && scene[1] == inputHeight && viewport[2] == outputWidth && viewport[3] == outputHeight) return;
@@ -214,7 +230,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int material = hasSceneDepth && water.ready() ? percent(config.naturalWater()) : 0;
 		int waves = percent(config.waves());
 		int foam = percent(config.foam());
-		boolean needsDepth = contactOcclusion + indirect + reflections + material > 0;
+		int mist = hasSceneDepth && hasHorizon ? percent(config.softMist()) : 0;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist > 0;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
@@ -307,7 +324,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 		if (program.outputSize != null)
 			program.outputSize.set(viewport[2], viewport[3]);
 		program.hasBed.set(material > 0 && bed.bind());
-		if (material + reflections > 0) {
+		program.mistParams.set(useDepth ? mist / 100f : 0f, Math.max(5, Math.min(120, config.mistStart())));
+		if (mist > 0) program.mistColor.set(mistColor);
+		if (material + reflections + mist > 0) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
 			program.sunlight.set(sunlight);
@@ -357,6 +376,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		private final Uniform1f material = addUniform1f("naturalWater");
 		private final Uniform3f waterParams = addUniform3f("waterParams");
 		private final Uniform2f origin = addUniform2f("worldOrigin");
+		private final Uniform2f mistParams = addUniform2f("mistParams");
+		private final Uniform3f mistColor = addUniform3f("mistColor");
 		private final Uniform3f sunlight = addUniform3f("sunlight");
 		private final UniformTexture sceneColor = addUniformTexture("sceneColor");
 		private final UniformTexture waterCoverage = addUniformTexture("waterCoverage");

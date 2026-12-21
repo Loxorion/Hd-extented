@@ -70,6 +70,7 @@ public class SkyRenderer {
 	private final float[] directionalLight = new float[3];
 	private final float[] ambientLight = new float[3];
 	private final float[] waterColor = new float[3];
+	@lombok.Getter
 	private final float[] fogColor = new float[3];
 
 	private final SkyState.LightingSample endpointSample = new SkyState.LightingSample();

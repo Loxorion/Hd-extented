@@ -57,6 +57,10 @@ public class GraphicsProfilesTest {
 		assertEquals(profiles.snapshot(), loaded);
 		assertEquals("89", loaded.get("hdextended.waves"));
 		assertEquals("80", loaded.get("hdextended.horizonClarity"));
+		assertEquals("18", loaded.get("hdextended.softMist"));
+		assertEquals("28", loaded.get("hdextended.mistStart"));
+		assertEquals("INHERIT", loaded.get("hdextended.frameMode"));
+		assertEquals("120", loaded.get("hdextended.fpsLimit"));
 		assertEquals("X4", loaded.get("hdextended.frameGeneration"));
 		assertTrue(loaded.containsKey("hd.drawDistance"));
 		assertTrue(loaded.size() > 60);

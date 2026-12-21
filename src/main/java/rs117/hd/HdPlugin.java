@@ -553,8 +553,10 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 				scenePresentationEffect.destroyShader();
 			}
 			scenePresentationEffect = effect;
-			if (lwjglInitialized && scenePresentationEffect != null)
+			if (lwjglInitialized && scenePresentationEffect != null) {
 				scenePresentationEffect.initialize();
+				if (isActive) setupSyncMode();
+			}
 		});
 	}
 
@@ -568,6 +570,15 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 				effect.destroyShader();
 			}
 			scenePresentationEffect = null;
+			if (isActive && lwjglInitialized) setupSyncMode();
+		});
+	}
+
+	@Override
+	public void refreshFrameRate() {
+		clientThread.invoke(() -> {
+			if (isActive && lwjglInitialized && scenePresentationEffect != null)
+				setupSyncMode();
 		});
 	}
 
@@ -1552,10 +1563,11 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 			scenePresentationEffect.captureBeforeWater(fboScene, sceneColorFormat, sceneResolution);
 	}
 
-	public void prepareSceneEffect(float[] lightDirection) {
-		if (scenePresentationEffect != null)
-			scenePresentationEffect.prepareScene(fboScene, sceneResolution, msaaSamples, !orthographicProjection,
-				sceneOriginX, sceneOriginZ, (float) (elapsedTime % 4096.0), lightDirection);
+	public void prepareSceneEffect(float[] lightDirection, float[] horizon) {
+		if (scenePresentationEffect == null) return;
+		scenePresentationEffect.setAtmosphere(horizon);
+		scenePresentationEffect.prepareScene(fboScene, sceneResolution, msaaSamples, !orthographicProjection,
+			sceneOriginX, sceneOriginZ, (float) (elapsedTime % 4096.0), lightDirection);
 	}
 
 	/** Presents the scene, optionally through an add-on, before the interface is drawn. */
@@ -2218,9 +2230,22 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 	}
 
 	public void setupSyncMode() {
+		applySyncMode(awtContext::setSwapInterval);
+		checkGLErrors();
+	}
+
+	protected void applySyncMode(java.util.function.IntUnaryOperator setSwapInterval) {
 		// Without unlocked fps, the client manages sync on its 20ms timer
 		boolean unlockFps = config.unlockFps();
 		HdPluginConfig.SyncMode syncMode = unlockFps ? config.syncMode() : HdPluginConfig.SyncMode.OFF;
+
+		int target = config.fpsTarget();
+		var rate = scenePresentationEffect == null ? null : scenePresentationEffect.frameRate();
+		if (rate != null) {
+			unlockFps = true;
+			syncMode = rate.vsync ? SyncMode.ON : SyncMode.OFF;
+			target = rate.target;
+		}
 
 		if (frameTimer.isActive()) {
 			unlockFps = true;
@@ -2242,13 +2267,12 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 				break;
 		}
 
-		int actualSwapInterval = awtContext.setSwapInterval(swapInterval);
+		int actualSwapInterval = setSwapInterval.applyAsInt(swapInterval);
 		if (actualSwapInterval != swapInterval) {
 			log.info("unsupported swap interval {}, got {}", swapInterval, actualSwapInterval);
 		}
 
-		client.setUnlockedFpsTarget(actualSwapInterval == 0 ? config.fpsTarget() : 0);
-		checkGLErrors();
+		client.setUnlockedFpsTarget(actualSwapInterval == 0 ? target : 0);
 	}
 
 	private float[] getDpiScaling() {

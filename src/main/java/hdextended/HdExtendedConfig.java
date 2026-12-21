@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.7.2";
+	String VERSION = "0.7.3";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -74,10 +74,46 @@ public interface HdExtendedConfig extends Config {
 
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)
-	@Portuguese(name = "Visibilidade ao longe", tip = "Reduz a névoa distante e respeita a distância de visão do 117 HD. Zero restaura a névoa original. Use Comparar para ver a diferença.")
+	@Portuguese(name = "Visibilidade ao longe", tip = "Reduz a névoa distante e respeita a distância de visão do 117 HD. Em zero, mantém a névoa do 117 HD antes da névoa suave. Use Comparar para ver a diferença.")
 	@ConfigItem(keyName = "horizonClarity", name = "Horizon clarity", section = SCALING, position = 2,
-		description = "Thins distant haze using the 117 HD draw distance. Zero restores the original fog. Use Compare to see the difference.")
+		description = "Thins distant haze using the 117 HD draw distance. Zero preserves the original fog before soft mist. Use Compare to see the difference.")
 	default int horizonClarity() { return 80; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Névoa suave", tip = "Adiciona névoa gradual na cor do horizonte do 117 HD. Zero desliga. Requer o renderizador moderno em perspectiva.")
+	@ConfigItem(keyName = "softMist", name = "Soft mist", section = SCALING, position = 3,
+		description = "Add gradual mist matching the 117 HD horizon. Zero disables it. Requires the modern perspective renderer.")
+	default int softMist() { return 18; }
+
+	@Range(min = 5, max = 120)
+	@Portuguese(name = "Início da névoa", tip = "Distância horizontal em quadrados a partir da câmera. Aumente para manter mais terreno próximo nítido.")
+	@ConfigItem(keyName = "mistStart", name = "Mist start", section = SCALING, position = 4,
+		description = "Horizontal distance from the camera in tiles. Raise it to keep more nearby terrain clear.")
+	default int mistStart() { return 28; }
+
+	enum FrameMode {
+		INHERIT("117 HD"), UNLOCKED("Unlocked"), VSYNC("V-Sync"), LIMITED("Limited");
+
+		private final String label;
+		FrameMode(String label) { this.label = label; }
+		@Override public String toString() { return label; }
+	}
+
+	@Portuguese(name = "FPS do jogo", tip = "Controla a renderização antes da geração de quadros. O 117 HD mantém suas preferências.")
+	@ConfigSection(name = "Game FPS", description = "Controls rendering before frame generation. Preserves your 117 HD settings.", position = 0)
+	String FPS = "gameFps";
+
+	@Portuguese(name = "Modo de FPS", tip = "117 HD usa a configuração original. Livre remove o limite do renderizador. V-Sync sincroniza com o monitor. Limitado usa o teto abaixo.")
+	@ConfigItem(keyName = "frameMode", name = "FPS mode", section = FPS, position = 0,
+		description = "117 HD uses its own settings. Unlocked removes the renderer cap. V-Sync syncs to the monitor. Limited uses the cap below.")
+	default FrameMode frameMode() { return FrameMode.INHERIT; }
+
+	@Range(min = 1, max = 999)
+	@Portuguese(name = "Limite de FPS", tip = "Máximo de quadros renderizados por segundo. A geração de quadros pode mostrar uma taxa maior.")
+	@ConfigItem(keyName = "fpsLimit", name = "FPS limit", section = FPS, position = 1,
+		description = "Maximum rendered frames per second. Frame generation may display a higher rate.")
+	default int fpsLimit() { return 120; }
 
 	enum Preview {
 		NORMAL("Normal"),

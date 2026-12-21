@@ -1,4 +1,4 @@
-# HD Extended 0.7.2
+# HD Extended 0.7.3
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.7.2**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.7.3**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -50,11 +50,32 @@ Aqui 2K significa 1440p. A saída real acompanha a área do jogo, incluindo muda
 
 Para comparar a reconstrução na mesma escala, use **Visualização → Comparar**. As duas metades usam a mesma resolução interna. Para avaliar uma mudança de escala, alterne com Nativa sem mover a câmera.
 
-### Visibilidade ao longe
+### Visibilidade e névoa
 
-Em **Resolução e qualidade → Visibilidade ao longe** (*Resolution and quality → Horizon clarity*), ajuste a névoa de distância. O padrão de 80% aumenta o alcance da névoa atmosférica na direção da distância de visão escolhida no 117 HD e diminui sua densidade. Use 0% para restaurar a aparência original ou 100% para obter o horizonte mais limpo. O controle não modifica as distâncias salvas no 117 HD, a neblina do chão ou a transição na borda do mapa. A geometria continua limitada à área carregada pelo jogo.
+Em **Resolução e qualidade** (*Resolution and quality*), comece com estes valores e use **Comparar** para conferir o resultado à direita, com o 117 HD original à esquerda.
 
-O modo **Comparar** mantém a névoa original à esquerda e aplica o ajuste à direita. Esse valor é salvo e exportado com o perfil gráfico e permanece ao trocar entre as predefinições de qualidade.
+| Controle | Padrão | Efeito |
+| --- | --- | --- |
+| Visibilidade ao longe · Horizon clarity | 80% | Reduz a densidade da névoa de distância do 117 HD. |
+| Névoa suave · Soft mist | 18% | Acrescenta uma camada gradual com a cor do horizonte. A névoa se move lentamente e fica mais leve em pontos elevados. |
+| Início da névoa · Mist start | 28 | Distância horizontal em quadrados a partir da câmera. Aumente para manter mais terreno próximo nítido. |
+
+Para manter a névoa original, zere **Visibilidade ao longe** e **Névoa suave**. A camada extra depende da profundidade da cena no renderizador moderno em perspectiva. Ela fica desativada debaixo d'água e em cenas com o céu original do jogo. O cliente e o 117 HD continuam responsáveis pelo alcance da interação, pela distância de visão e pelo carregamento de regiões. O complemento não amplia as áreas clicáveis.
+
+### FPS do jogo
+
+Em **FPS do jogo → Modo de FPS** (*Game FPS → FPS mode*), escolha o comportamento da renderização antes da geração de quadros.
+
+| Modo | Efeito |
+| --- | --- |
+| 117 HD | Padrão. Usa as preferências do 117 HD, inclusive a sincronização adaptativa se já estiver configurada. |
+| Livre · Unlocked | Solicita FPS desbloqueado com V-Sync desligado e sem teto do renderizador. |
+| V-Sync | Solicita sincronização com a atualização do monitor. |
+| Limitado · Limited | Mostra **Limite de FPS** (*FPS limit*), de 1 a 999, com valor inicial de 120. |
+
+O modo escolhido vale enquanto o HD Extended estiver ativo e preserva os valores salvos no 117 HD. Limites do driver, do sistema e de outros plugins ainda podem se aplicar. Com a geração de quadros ativa, o contador mostra a saída, que pode ultrapassar o limite do jogo. Por exemplo, com 60 FPS renderizados e geração 2×, a saída pode chegar a 120 FPS se a tela e o processamento acompanharem.
+
+Os ajustes de névoa e FPS entram nos perfis gráficos salvos e exportados. Trocar a predefinição de qualidade preserva esses ajustes.
 
 ## Como comparar
 
@@ -146,8 +167,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.7.2.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.7.2.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.7.3.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.7.3.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

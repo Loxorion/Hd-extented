@@ -11,6 +11,8 @@ uniform bool pixelated;
 // HdExtendedConfig.Preview
 const int SPLIT = 1;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+uniform vec2 mistParams; // strength, clear radius in tiles
+uniform vec3 mistColor;
 uniform float contactOcclusion;
 uniform float indirectLight;
 uniform float waterReflections;
@@ -254,6 +256,22 @@ vec3 highlights(vec3 color) {
     return color * smoothstep(0.30, 0.82, intensity);
 }
 
+// Optical depth increases smoothly across the distant terrain. Anchor broad
+// wisps in map coordinates so turning the camera does not drag them along.
+float mistOpacity(vec3 world) {
+    float distanceTiles = length(world.xz - cameraPosition.xz) / 128.0;
+    float reach = smoothstep(mistParams.y, mistParams.y + 58.0, distanceTiles);
+    if (reach <= 0.0) return 0.0;
+
+    vec2 p = (world.xz + worldOrigin) / 128.0;
+    float phase = waterParams.z * (6.28318530718 / 4096.0);
+    float layer = 0.92 + 0.10 * sin(dot(p, vec2(0.19, 0.07)) + 23.0 * phase)
+                       + 0.06 * sin(dot(p, vec2(-0.11, 0.25)) - 17.0 * phase);
+    // RuneLite's vertical axis points down. Keep tall silhouettes clearer.
+    float height = 1.0 - 0.35 * smoothstep(128.0, 1536.0, -world.y);
+    return 1.0 - exp(-0.55 * mistParams.x * reach * layer * height);
+}
+
 void main() {
     vec4 center = scene(fUv);
     if (preview == SPLIT) {
@@ -274,11 +292,14 @@ void main() {
     float shadow = 0.0;
     vec3 bounce = vec3(0.0);
     vec4 reflection = vec4(0.0);
-    if (contactOcclusion + indirectLight + waterReflections + naturalWater > 0.0) {
+    float mist = 0.0;
+    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x > 0.0) {
         ivec2 size = textureSize(sceneDepth, 0);
         ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
         vec3 world;
         if (worldPosition(pixel, world)) {
+            if (mistParams.x > 0.0)
+                mist = mistOpacity(world);
             vec3 view = normalize(cameraPosition - world);
             if (contactOcclusion + indirectLight > 0.0) {
                 gatherLighting(pixel, world, view, shadow, bounce);
@@ -339,5 +360,7 @@ void main() {
         result = clamp(surface + (result - center.rgb) * (1.0 - 0.6 * water * naturalWater), 0.0, 1.0);
     if (reflection.a > 0.0)
         result = mix(result, reflection.rgb, reflection.a * waterReflections);
+    if (mist > 0.0)
+        result = sqrt(mix(result * result, clamp(mistColor, 0.0, 1.0), mist));
     FragColor = vec4(result, center.a);
 }
