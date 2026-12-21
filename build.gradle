@@ -173,3 +173,15 @@ tasks.register('shadowJar', Jar) {
 	archiveClassifier.set('shadow')
 	archiveFileName.set("${rootProject.name}-${project.version}-all.jar")
 }
+
+// Optional Windows graphics regression test. Never starts RuneLite or reads a profile.
+tasks.register('checkPresentationGpu', JavaExec) {
+	group = 'verification'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'hdextended.PresentationGpuCheck'
+	workingDir = layout.buildDirectory.dir('gpu-check').get().asFile
+	doFirst { workingDir.mkdirs() }
+	if (project.hasProperty('sceneImage')) {
+		args file(project.property('sceneImage')).absolutePath
+	}
+}

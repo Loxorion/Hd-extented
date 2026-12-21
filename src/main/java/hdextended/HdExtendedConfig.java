@@ -8,27 +8,79 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
+	enum Preview {
+		NORMAL("Normal"),
+		SPLIT("Comparar"),
+		DIFFERENCE("Diferença"),
+		OCCLUSION("Só oclusão");
+
+		private final String label;
+
+		Preview(String label) {
+			this.label = label;
+		}
+
+		@Override
+		public String toString() {
+			return label;
+		}
+	}
+
+	@ConfigItem(
+		keyName = "preview",
+		name = "Visualização",
+		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. Só oclusão mostra as sombras de contato.",
+		position = 0
+	)
+	default Preview preview() {
+		return Preview.NORMAL;
+	}
+
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)
 	@ConfigItem(
 		keyName = "extendedSharpness",
-		name = "Adaptive scene sharpening",
-		description = "Enhances details in the 117 HD scene. Zero disables sharpening.",
-		position = 0
+		name = "Nitidez",
+		description = "Realça detalhes finos das texturas. Reduza se as bordas cintilarem em movimento.",
+		position = 1
 	)
 	default int extendedSharpness() {
-		return 35;
+		return 40;
+	}
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "clarity",
+		name = "Relevo local",
+		description = "Aumenta o contraste entre áreas vizinhas em duas escalas, destacando volumes e materiais.",
+		position = 2
+	)
+	default int clarity() {
+		return 55;
+	}
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "bloom",
+		name = "Brilho difuso",
+		description = "Espalha luz ao redor de regiões luminosas, como tochas e reflexos. Pode clarear a neve.",
+		position = 3
+	)
+	default int bloom() {
+		return 25;
 	}
 
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)
 	@ConfigItem(
 		keyName = "extendedContactOcclusion",
-		name = "Contact ambient occlusion (experimental)",
-		description = "Adds contact shading from 117 HD scene depth. Available with its modern renderer.",
-		position = 1
+		name = "Oclusão",
+		description = "Escurece encontros de superfícies próximas. Requer o renderizador moderno do 117 HD em perspectiva.",
+		position = 4
 	)
 	default int extendedContactOcclusion() {
-		return 0;
+		return 40;
 	}
 }

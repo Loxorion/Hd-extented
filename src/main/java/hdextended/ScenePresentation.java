@@ -22,6 +22,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private int depthTexture;
 	private boolean targetUnavailable;
 	private boolean depthUnavailable;
+	private long lastSettings = -1;
+	private int lastPriorError;
 
 	public ScenePresentation(HdExtendedConfig config) {
 		this.config = config;
@@ -46,6 +48,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		releaseTarget();
 		targetUnavailable = false;
 		depthUnavailable = false;
+		lastSettings = -1;
 	}
 
 	private void releaseTarget() {
@@ -73,6 +76,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
 		glTexImage2D(GL_TEXTURE_2D, 0, format, resolution[0], resolution[1],
 			0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
 
@@ -133,23 +137,35 @@ public class ScenePresentation implements ScenePresentationEffect {
 	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
 		float[] inverseViewProjection, float[] cameraPosition) {
-		int sharpness = config.extendedSharpness();
-		int contactOcclusion = hasSceneDepth ? config.extendedContactOcclusion() : 0;
-		if (sharpness <= 0 && contactOcclusion <= 0) {
+		HdExtendedConfig.Preview preview = config.preview();
+		boolean aoOnly = preview == HdExtendedConfig.Preview.OCCLUSION;
+		int sharpness = aoOnly ? 0 : percent(config.extendedSharpness());
+		int clarity = aoOnly ? 0 : percent(config.clarity());
+		int bloom = aoOnly ? 0 : percent(config.bloom());
+		int contactOcclusion = hasSceneDepth ? percent(config.extendedContactOcclusion()) : 0;
+		boolean colorEffects = sharpness + clarity + bloom > 0;
+		if (!colorEffects && contactOcclusion == 0 && (aoOnly || preview == HdExtendedConfig.Preview.NORMAL)) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
 			return false;
 		}
-		if (!program.isValid() || !ensureTarget(format, resolution))
+		if (!program.isValid() || targetUnavailable)
+			return false;
+		// Do not permanently disable this pass for errors left by a previous render stage.
+		int priorError = glGetError();
+		for (int i = 0; i < 8 && priorError != GL_NO_ERROR; i++) {
+			if (priorError != lastPriorError)
+				log.warn("OpenGL error {} before HD Extended presentation.", priorError);
+			lastPriorError = priorError;
+			priorError = glGetError();
+		}
+		if (!ensureTarget(format, resolution))
 			return false;
 		if (contactOcclusion <= 0) {
 			releaseDepth();
 			depthUnavailable = false;
 		}
 		boolean useDepth = contactOcclusion > 0 && ensureDepth(resolution);
-		if (sharpness <= 0 && !useDepth)
-			return false;
-
 		// Resolve multisampling and keep the scene at its internal render resolution.
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, sceneFramebuffer);
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
@@ -173,7 +189,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (sharpness <= 0 && !useDepth)
+		if (!colorEffects && !useDepth && (aoOnly || preview == HdExtendedConfig.Preview.NORMAL))
 			return false;
 
 		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
@@ -185,11 +201,23 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 		glActiveTexture(TEXTURE_UNIT_SCENE_PRESENTATION);
 		glBindTexture(GL_TEXTURE_2D, colorTexture);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+		// Use a bounded pyramid for broad detail and glow. Level zero always uses
+		// the same scaling filter as 117 HD, even when downsampling the scene.
+		boolean pyramid = clarity > 0 || bloom > 0;
+		int minFilter = filter;
+		if (pyramid) {
+			glGenerateMipmap(GL_TEXTURE_2D);
+			minFilter = GL_LINEAR_MIPMAP_NEAREST;
+		}
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 		program.use();
-		program.sharpness.set(Math.max(0, Math.min(sharpness, 100)) / 100f);
-		program.contactOcclusion.set(useDepth ? Math.min(contactOcclusion, 100) / 100f : 0f);
+		program.sharpness.set(sharpness / 100f);
+		program.clarity.set(clarity / 100f);
+		program.bloom.set(bloom / 100f);
+		program.preview.set(preview.ordinal());
+		program.pixelated.set(filter == GL_NEAREST);
+		program.contactOcclusion.set(useDepth ? contactOcclusion / 100f : 0f);
 		if (useDepth) {
 			glActiveTexture(TEXTURE_UNIT_SCENE_DEPTH);
 			glBindTexture(GL_TEXTURE_2D, depthTexture);
@@ -207,12 +235,27 @@ public class ScenePresentation implements ScenePresentationEffect {
 			targetUnavailable = true;
 			return false;
 		}
+		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
+			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0);
+		if (settings != lastSettings) {
+			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, occlusion={}, depth={}",
+				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, useDepth);
+			lastSettings = settings;
+		}
 		return true;
+	}
+
+	private static int percent(int value) {
+		return Math.max(0, Math.min(100, value));
 	}
 
 	private static class PresentationProgram extends ShaderProgram {
 		private final UniformTexture sceneColor = addUniformTexture("sceneColor");
 		private final UniformTexture sceneDepth = addUniformTexture("sceneDepth");
+		private final UniformBool pixelated = addUniformBool("pixelated");
+		private final Uniform1i preview = addUniform1i("preview");
+		private final Uniform1f clarity = addUniform1f("clarity");
+		private final Uniform1f bloom = addUniform1f("bloom");
 		private final Uniform1f sharpness = addUniform1f("sharpness");
 		private final Uniform1f contactOcclusion = addUniform1f("contactOcclusion");
 		private final UniformMat4 inverseViewProjection = addUniformMat4("inverseViewProjection");

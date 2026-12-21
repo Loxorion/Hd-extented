@@ -19,8 +19,20 @@ public class CompanionBridgeTest {
 		Assert.assertEquals(0, descriptor.conflicts().length);
 		Assert.assertEquals(HdPlugin.class, HdExtendedPlugin.class.getAnnotation(PluginDependency.class).value());
 		Assert.assertEquals("117 HD", HdPlugin.class.getAnnotation(PluginDescriptor.class).name());
-		Assert.assertEquals(2, java.util.Arrays.stream(HdExtendedConfig.class.getDeclaredMethods())
-			.filter(method -> method.isAnnotationPresent(ConfigItem.class)).count());
+	}
+
+	@Test
+	public void companionKeepsExistingSettingsAndDefaultsToNormalView() {
+		var keys = java.util.Arrays.stream(HdExtendedConfig.class.getDeclaredMethods())
+			.map(method -> method.getAnnotation(ConfigItem.class))
+			.filter(java.util.Objects::nonNull)
+			.map(ConfigItem::keyName)
+			.collect(java.util.stream.Collectors.toSet());
+		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview"), keys);
+		HdExtendedConfig defaults = new HdExtendedConfig() {};
+		Assert.assertEquals(HdExtendedConfig.Preview.NORMAL, defaults.preview());
+		Assert.assertTrue(defaults.clarity() > 0);
+		Assert.assertTrue(defaults.bloom() > 0);
 	}
 
 	@Test

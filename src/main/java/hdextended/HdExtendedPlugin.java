@@ -12,8 +12,8 @@ import rs117.hd.api.ScenePresentationHost;
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "Additional graphics effects for 117 HD",
-	tags = { "hd", "graphics", "sharpening", "ambient occlusion" },
+	description = "Scene detail, local contrast, bloom and contact shadows for 117 HD",
+	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom" },
 	enabledByDefault = false
 )
 @PluginDependency(HdPlugin.class)
