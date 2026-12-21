@@ -13,7 +13,10 @@ public interface ScenePresentationEffect {
 	void destroyShader();
 	void destroyTarget();
 
+	/** Only a live, focused scene may get an intermediate UI + swap callback. */
+	boolean wantsIntermediateFrames();
+
 	boolean draw(int sceneFramebuffer, int colorFormat, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
-		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition);
+		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition, Runnable presentIntermediate);
 }

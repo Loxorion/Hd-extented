@@ -1,4 +1,4 @@
-#version 330
+#include HD_VERSION
 
 uniform sampler2D sceneColor;
 uniform sampler2D sceneDepth;
@@ -230,6 +230,9 @@ vec4 scene(vec2 uv) {
 }
 
 #include <reconstruction.glsl>
+#ifdef HD_FSR
+#include <opti_fsr.glsl>
+#endif
 
 vec3 sharpenScene(vec3 center) {
     vec2 texel = 1.0 / vec2(textureSize(sceneColor, 0));
@@ -319,8 +322,12 @@ void main() {
         result = recoverLuma(center.rgb);
     else if (reconstruction == 2)
         result = upscaleScene();
+#ifdef HD_FSR
+    else if (reconstruction == 3)
+        result = optiFsr(center.rgb);
+#endif
     if (sharpness > 0.0)
-        result += (sharpenScene(center.rgb) - center.rgb) * (reconstruction == 1 ? 0.35 : 1.0);
+        result += (sharpenScene(center.rgb) - center.rgb) * (reconstruction == 1 || reconstruction == 3 ? 0.35 : 1.0);
     if (clarity > 0.0 || bloom > 0.0) {
         vec3 nearby = textureLod(sceneColor, fUv, 3.0).rgb;
         vec3 wide = textureLod(sceneColor, fUv, 5.0).rgb;

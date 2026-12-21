@@ -1378,7 +1378,13 @@ public class ZoneRenderer implements Renderer {
 
 			if (sceneFboValid && plugin.sceneResolution != null && plugin.sceneViewport != null) {
 				// On macOS fixed mode, clear outside the scene to preserve opaque canvas alpha.
-				plugin.presentScene(APPLE && !client.isResized());
+				// Draw the native UI last on every presentation. Only the final real
+				// frame advances fences, screenshots and the RuneLite frame counter.
+				boolean live = !APPLE && shouldRenderScene && !plugin.enableFreezeFrame && gameState == GameState.LOGGED_IN;
+				plugin.presentScene(APPLE && !client.isResized(), live ? () -> {
+					plugin.drawUi(overlayColor);
+					plugin.awtContext.swapBuffers();
+				} : null);
 			} else {
 				glBindFramebuffer(GL_FRAMEBUFFER, plugin.awtContext.getFramebuffer(false));
 				glClearColor(0, 0, 0, 1);

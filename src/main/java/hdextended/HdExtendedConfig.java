@@ -101,7 +101,7 @@ public interface HdExtendedConfig extends Config {
 	}
 
 	enum Reconstruction {
-		STANDARD("Padrão"), NEURAL("Neural local"), LANCZOS("Lanczos 2");
+		STANDARD("Padrão"), NEURAL("Neural local"), LANCZOS("Lanczos 2"), OPTI_FSR("Opti • FSR 1");
 
 		private final String label;
 		Reconstruction(String label) { this.label = label; }
@@ -111,10 +111,28 @@ public interface HdExtendedConfig extends Config {
 	}
 
 	@ConfigItem(keyName = "reconstruction", name = "Reconstrução", position = 6,
-		description = "Neural local recupera detalhes de luminância. Lanczos 2 amplia a cena quando a resolução do 117 HD está abaixo de 100%. Sem DLSS, MFG ou OptiScaler.")
+		description = "Opti usa os filtros FSR 1 do OptiScaler em OpenGL. EASU amplia abaixo de 100% de Game resolution. RCAS realça a resolução nativa. Sem a DLL do OptiScaler.")
 	default Reconstruction reconstruction() { return Reconstruction.STANDARD; }
 
-	@ConfigSection(name = "Água", description = "Material, ondas e reflexos em perspectiva", position = 7)
+	enum FrameGeneration {
+		OFF("Desligado", 1), X2("2x local", 2), X4("4x local", 4);
+		private final String label;
+		final int factor;
+
+		FrameGeneration(String label, int factor) {
+			this.label = label;
+			this.factor = factor;
+		}
+
+		@Override
+		public String toString() { return label; }
+	}
+
+	@ConfigItem(keyName = "frameGeneration", name = "MFG local", position = 7,
+		description = "Experimental. Interpola a cena antes da interface, em Normal e perspectiva. Usa VSync temporário. Pode reduzir FPS reais e aumentar a latência. Sem DLSS.")
+	default FrameGeneration frameGeneration() { return FrameGeneration.OFF; }
+
+	@ConfigSection(name = "Água", description = "Material, ondas e reflexos em perspectiva", position = 8)
 	String WATER = "water";
 
 	@Range(min = 0, max = 100)

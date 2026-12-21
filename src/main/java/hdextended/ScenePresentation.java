@@ -22,11 +22,12 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final HdExtendedConfig config;
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
+	private final MotionFrames frames = new MotionFrames();
 	private int originX, originZ;
 	private float time;
 	private final float[] sunlight = { 0, -1, 0 };
 	private int lastWaterSettings = -1;
-	private final PresentationProgram program = new PresentationProgram();
+	private PresentationProgram program = new PresentationProgram(false);
 	private int framebuffer;
 	private int colorTexture;
 	private int depthTexture;
@@ -41,20 +42,34 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override
 	public void initialize() {
+		program.destroy();
+		frames.initialize(new ShaderIncludes().addIncludePath(ResourcePath.path(ScenePresentation.class)));
+		if (org.lwjgl.opengl.GL.getCapabilities().OpenGL42 && compile(true))
+			return;
+		compile(false);
+	}
+
+	private boolean compile(boolean fsr) {
+		program = new PresentationProgram(fsr);
 		try {
-			program.compile(new ShaderIncludes().addIncludePath(ResourcePath.path(ScenePresentation.class)));
+			program.compile(new ShaderIncludes().addIncludePath(ResourcePath.path(ScenePresentation.class))
+				.addInclude("HD_VERSION", fsr ? "#version 420\n#define HD_FSR 1\n" : "#version 330\n"));
+			return true;
 		} catch (ShaderException | IOException ex) {
-			log.warn("HD Extended scene effects unavailable. Using standard scene presentation.", ex);
+			log.warn(fsr ? "FSR 1 unavailable. Retrying without Opti." : "HD Extended scene effects unavailable.", ex);
+			return false;
 		}
 	}
 
 	@Override
 	public void destroyShader() {
+		frames.destroyShader();
 		program.destroy();
 	}
 
 	@Override
 	public void destroyTarget() {
+		frames.reset();
 		water.destroy();
 		bed.destroy();
 		releaseTarget();
@@ -165,11 +180,17 @@ public class ScenePresentation implements ScenePresentationEffect {
 		bed.capture(sceneFramebuffer, format, resolution);
 	}
 
+	@Override
+	public boolean wantsIntermediateFrames() {
+		return config.frameGeneration().factor > 1 && config.preview() == Preview.NORMAL &&
+			frames.available() && !targetUnavailable && !depthUnavailable && program.isValid();
+	}
+
 	/** Resolves the scene and draws it to the canvas without touching the interface texture. */
 	@Override
 	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
-		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition) {
+		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition, Runnable presentIntermediate) {
 		Preview preview = config.preview();
 		boolean waterOnly = preview == Preview.WATER_ONLY;
 		boolean isolate = waterOnly || preview == Preview.OCCLUSION || preview == Preview.INDIRECT || preview == Preview.REFLECTIONS;
@@ -185,9 +206,19 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int material = hasSceneDepth && water.ready() && (!isolate || waterOnly) ? percent(config.naturalWater()) : 0;
 		int waves = percent(config.waves());
 		int foam = percent(config.foam());
-		boolean needsDepth = contactOcclusion + indirect + reflections + material > 0;
+		int factor = hasSceneDepth && presentIntermediate != null && wantsIntermediateFrames()
+			? config.frameGeneration().factor : 1;
+		if (factor == 1) {
+			if (config.frameGeneration().factor == 1)
+				frames.reset();
+			else
+				frames.invalidate();
+		}
+		boolean needsDepth = factor > 1 || contactOcclusion + indirect + reflections + material > 0;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = isolate ? HdExtendedConfig.Reconstruction.STANDARD : config.reconstruction();
+		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
+			method = HdExtendedConfig.Reconstruction.LANCZOS;
 		if (method == HdExtendedConfig.Reconstruction.LANCZOS && resolution[0] >= viewport[2] && resolution[1] >= viewport[3])
 			method = HdExtendedConfig.Reconstruction.STANDARD;
 		boolean colorEffects = sharpness + clarity + bloom > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
@@ -245,8 +276,12 @@ public class ScenePresentation implements ScenePresentationEffect {
 		if (!colorEffects && !useDepth && (isolate || preview == Preview.NORMAL))
 			return false;
 
-		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
-		glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+		boolean interpolating = useDepth && factor > 1 && frames.begin(viewport, factor);
+		if (!interpolating) {
+			frames.invalidate();
+			glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
+			glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+		}
 		glColorMask(true, true, true, true);
 		glDisable(GL_BLEND);
 		glDisable(GL_CULL_FACE);
@@ -275,6 +310,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.material.set(material / 100f);
 		program.traceBed.set(traceBed);
 		program.reconstruction.set(method.ordinal());
+		if (program.outputSize != null)
+			program.outputSize.set(viewport[2], viewport[3]);
 		program.hasBed.set(material > 0 && bed.bind());
 		if (material + reflections > 0) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
@@ -294,6 +331,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glBindVertexArray(0);
 		glUseProgram(0);
 		int drawError = glGetError();
+		if (drawError == GL_NO_ERROR && interpolating) {
+			frames.finish(targetFramebuffer, viewport, fullscreenVao, depthTexture, inverseViewProjection,
+				viewProjection, cameraPosition, originX, originZ, time, presentIntermediate);
+			drawError = glGetError();
+		}
 		if (drawError != GL_NO_ERROR) {
 			log.warn("HD Extended presentation failed (OpenGL error {}). Using standard scene presentation.", drawError);
 			releaseTarget();
@@ -302,11 +344,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		}
 		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
 			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0)
-			| ((long) indirect << 41) | ((long) reflections << 48);
+			| ((long) indirect << 41) | ((long) reflections << 48) | ((long) (interpolating ? factor : 1) << 56);
 		int waterSettings = material | (waves << 8) | (foam << 16) | (traceBed ? 1 << 24 : 0) | (method.ordinal() << 25);
 		if (settings != lastSettings || waterSettings != lastWaterSettings) {
-			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}, water={}, waves={}, foam={}, traceBed={}, reconstruction={}",
-				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth, material, waves, foam, traceBed, method);
+			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}, water={}, waves={}, foam={}, traceBed={}, reconstruction={}, localFactor={}",
+				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth, material, waves, foam, traceBed, method, interpolating ? factor : 1);
 			lastWaterSettings = waterSettings;
 			lastSettings = settings;
 		}
@@ -342,10 +384,13 @@ public class ScenePresentation implements ScenePresentationEffect {
 		private final UniformMat4 inverseViewProjection = addUniformMat4("inverseViewProjection");
 		private final Uniform3f cameraPosition = addUniform3f("cameraPosition");
 
-		private PresentationProgram() {
+		private final Uniform2f outputSize;
+
+		private PresentationProgram(boolean fsr) {
 			super(template -> template
 				.add(GL_VERTEX_SHADER, "scene_present_vert.glsl")
 				.add(GL_FRAGMENT_SHADER, "scene_present_frag.glsl"));
+			outputSize = fsr ? addUniform2f("outputSize") : null;
 		}
 
 		@Override

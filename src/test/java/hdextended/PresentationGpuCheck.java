@@ -1,6 +1,9 @@
 package hdextended;
 
+import com.sun.jna.Native;
 import com.sun.jna.platform.win32.GDI32;
+import com.sun.jna.platform.win32.WinDef.HDC;
+import com.sun.jna.win32.StdCallLibrary;
 import com.sun.jna.platform.win32.OpenGL32;
 import com.sun.jna.platform.win32.User32;
 import com.sun.jna.platform.win32.WinGDI.PIXELFORMATDESCRIPTOR;
@@ -25,6 +28,8 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
+		FrameGeneration generation = FrameGeneration.OFF;
+		public FrameGeneration frameGeneration() { return generation; }
 		boolean trace;
 		public boolean traceBed() { return trace; }
 		Reconstruction method = Reconstruction.STANDARD;
@@ -42,17 +47,28 @@ public final class PresentationGpuCheck {
 		public int extendedContactOcclusion() { return ao; }
 	}
 
+	private interface SwapChain extends StdCallLibrary {
+		boolean SwapBuffers(HDC dc);
+	}
+
+	private final HDC dc;
+	private final SwapChain chain = Native.load("gdi32", SwapChain.class);
+
+	private PresentationGpuCheck(HDC dc) {
+		this.dc = dc;
+	}
+
 	public static void main(String[] args) throws Exception {
 		User32 user = User32.INSTANCE;
 		OpenGL32 wgl = OpenGL32.INSTANCE;
-		var window = user.CreateWindowEx(0, "STATIC", "HD Extended GPU check", 0, 0, 0, 1, 1, null, null, null, null);
+		var window = user.CreateWindowEx(0, "STATIC", "HD Extended GPU check", 0x80000000, 0, 0, W, H, null, null, null, null);
 		assertNotNull(window);
 		var dc = user.GetDC(window);
 		try {
 			var format = new PIXELFORMATDESCRIPTOR.ByReference();
 			format.nSize = (short) format.size();
 			format.nVersion = 1;
-			format.dwFlags = 0x24; // PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL
+			format.dwFlags = 0x25; // PFD_DOUBLEBUFFER | PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL
 			format.cColorBits = 32;
 			int index = GDI32.INSTANCE.ChoosePixelFormat(dc, format);
 			assertTrue(index > 0 && GDI32.INSTANCE.SetPixelFormat(dc, index, format));
@@ -65,7 +81,7 @@ public final class PresentationGpuCheck {
 				BufferedImage image = args.length == 0 ? null : ImageIO.read(new File(args[0]));
 				if (args.length > 0 && (image == null || image.getWidth() < W || image.getHeight() < H))
 					throw new IllegalArgumentException("Provide a readable scene image of at least 768 x 512 pixels.");
-				new PresentationGpuCheck().check(image);
+				new PresentationGpuCheck(dc).check(image);
 			} finally {
 				GL.setCapabilities(null);
 				wgl.wglMakeCurrent(null, null);
@@ -99,16 +115,18 @@ public final class PresentationGpuCheck {
 	private final int scene = target(Math.min(8, glGetInteger(GL_MAX_SAMPLES)), true);
 
 	private boolean draw(boolean depth) {
-		return pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_LINEAR, depth, INVERSE, PROJECTION, new float[3]);
+		return pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_LINEAR, depth, INVERSE, PROJECTION, new float[3], null);
 	}
 
 	private void checkReconstruction(ByteBuffer input) throws Exception {
 		settings.method = HdExtendedConfig.Reconstruction.NEURAL;
 		measure("neural", input, false);
+		settings.method = HdExtendedConfig.Reconstruction.OPTI_FSR;
+		measure("opti-rcas", input, false);
 		settings.method = HdExtendedConfig.Reconstruction.LANCZOS;
 		assertFalse(draw(false)); // 1:1 bypass
 		int[] larger = { 0, 0, W + 80, H + 40 };
-		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, larger, output, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3]));
+		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, larger, output, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3], null));
 		ByteBuffer scaled = BufferUtils.createByteBuffer(W * H * 4);
 		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
 		settings.method = HdExtendedConfig.Reconstruction.STANDARD;
@@ -124,6 +142,15 @@ public final class PresentationGpuCheck {
 		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, linear);
 		if (requireEffect)
 			assertNotEquals(scaled, linear);
+		settings.method = HdExtendedConfig.Reconstruction.OPTI_FSR;
+		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, larger, output, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3], null));
+		ByteBuffer easu = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, easu);
+		if (requireEffect) {
+			assertNotEquals(scaled, easu);
+			assertNotEquals(linear, easu);
+		}
+		settings.method = HdExtendedConfig.Reconstruction.STANDARD;
 		glDeleteFramebuffers(original);
 		assertEquals(GL_NO_ERROR, glGetError());
 	}
@@ -226,13 +253,15 @@ public final class PresentationGpuCheck {
 			settings.sharp = 20;
 			settings.clarity = 55;
 			settings.bloom = 25;
-			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_NEAREST, false, INVERSE, PROJECTION, new float[3]));
+			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_NEAREST, false, INVERSE, PROJECTION, new float[3], null));
 			ByteBuffer nearest = BufferUtils.createByteBuffer(W * H * 4);
 			glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, nearest);
 			assertEquals(full, nearest);
 			checkLighting();
 			checkWater();
 			checkMaterial();
+			checkFrames();
+			checkCombinedFrames();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -399,6 +428,101 @@ public final class PresentationGpuCheck {
 		measure("water-reflected", base, true);
 		settings.ssr = settings.water = 0;
 		assertFalse(draw(true));
+	}
+
+	private int stripePosition() {
+		ByteBuffer scan = BufferUtils.createByteBuffer(W * 4);
+		glReadPixels(0, H / 2, W, 1, GL_RGBA, GL_UNSIGNED_BYTE, scan);
+		for (int i = 0; i < W; ++i)
+			if ((scan.get(4 * i) & 255) > 128)
+				return i;
+		return -1;
+	}
+
+	private void motionScene(int shift, float time, int origin, Integer... positions) {
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, origin, 0, time, new float[]{ 0, -1, 0 });
+		glClearDepth(0.65);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR, 0, new float[]{ 0, 0, 0, 1 });
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(160 + shift, 0, 64, H);
+		glClearBufferfv(GL_COLOR, 0, new float[]{ 1, 1, 1, 1 });
+		glDisable(GL_SCISSOR_TEST);
+		float[] matrix = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 2f * shift / W,0,0,1 };
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		assertTrue(glGetBoolean(GL_DOUBLEBUFFER));
+		glReadBuffer(GL_BACK);
+		glDrawBuffer(GL_BACK);
+		var measured = new java.util.ArrayList<Integer>();
+		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, 0, vao, GL_LINEAR, true,
+			Mat4.inverse(matrix), matrix, new float[3], () -> {
+				measured.add(stripePosition());
+				// Simulate a UI pass overwriting the output. History must remain pristine.
+				glClearBufferfv(GL_COLOR, 0, new float[]{ 1, 0, 0, 1 });
+				glUseProgram(0);
+				glBindVertexArray(0);
+				glViewport(0, 0, 25, 25);
+				assertTrue(chain.SwapBuffers(dc));
+			}));
+		System.out.println("Local " + settings.generation + " intermediates " + measured + ", real " + stripePosition());
+		assertEquals(java.util.Arrays.asList(positions), measured);
+		assertEquals(160 + shift, stripePosition());
+		assertTrue(chain.SwapBuffers(dc));
+		assertEquals(GL_NO_ERROR, glGetError());
+	}
+
+	private void checkFrames() {
+		settings.generation = HdExtendedConfig.FrameGeneration.X4;
+		settings.method = HdExtendedConfig.Reconstruction.OPTI_FSR;
+		assertTrue(pass.wantsIntermediateFrames());
+		motionScene(0, 0, 0);
+		motionScene(24, 0.016f, 0, 166, 172, 178);
+		motionScene(48, 0.032f, 0, 190, 196, 202);
+		motionScene(72, 0.3f, 0); // stale history
+		motionScene(96, 0.31f, 128); // region change
+		settings.generation = HdExtendedConfig.FrameGeneration.X2;
+		motionScene(0, 0.32f, 128);
+		motionScene(24, 0.33f, 128, 172);
+		assertTrue(draw(true)); // no presentation callback
+		motionScene(48, 0.34f, 128);
+		settings.preview = HdExtendedConfig.Preview.SPLIT;
+		assertFalse(pass.wantsIntermediateFrames());
+		settings.preview = HdExtendedConfig.Preview.NORMAL;
+		settings.generation = HdExtendedConfig.FrameGeneration.OFF;
+		settings.method = HdExtendedConfig.Reconstruction.STANDARD;
+		assertFalse(pass.wantsIntermediateFrames());
+		assertFalse(draw(true));
+	}
+
+	private void checkCombinedFrames() {
+		settings.generation = HdExtendedConfig.FrameGeneration.X4;
+		settings.method = HdExtendedConfig.Reconstruction.OPTI_FSR;
+		settings.ssr = 70;
+		settings.water = 90;
+		settings.bloom = 20;
+		settings.ao = 40;
+		settings.gi = 35;
+		int[] viewport = { 0, 0, W + 80, H + 40 };
+		int[] count = { 0 };
+		for (int frame = 0; frame < 3; ++frame) {
+			drawPool(3f + frame * 0.016f);
+			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, viewport, output, vao, GL_LINEAR, true,
+				INVERSE, PROJECTION, new float[3], () -> count[0]++));
+			ByteBuffer result = BufferUtils.createByteBuffer(W * H * 4);
+			glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, result);
+			if (frame == 2) {
+				// The last real frame must equal the native single-presentation output.
+				assertTrue(pass.draw(scene, GL_RGBA8, SIZE, viewport, output, vao, GL_LINEAR, true,
+					INVERSE, PROJECTION, new float[3], null));
+				ByteBuffer reference = BufferUtils.createByteBuffer(W * H * 4);
+				glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, reference);
+				assertEquals(reference, result);
+			}
+		}
+		assertEquals(6, count[0]);
+		assertEquals(GL_NO_ERROR, glGetError());
+		System.out.println("MFG 4x + EASU + water: 3 real, 6 intermediate, final frame matches");
 	}
 
 	private static int rgb(ByteBuffer buffer, int k) {

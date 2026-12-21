@@ -12,8 +12,8 @@ import rs117.hd.api.ScenePresentationHost;
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "Water, refraction, reflections, indirect lighting and image reconstruction for 117 HD",
-	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr" },
+	description = "Water, lighting, FSR 1 and local frame interpolation for 117 HD",
+	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr", "fsr", "interpolation" },
 	enabledByDefault = false
 )
 @PluginDependency(HdPlugin.class)
