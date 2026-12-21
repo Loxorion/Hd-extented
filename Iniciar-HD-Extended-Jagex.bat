@@ -1,11 +1,10 @@
 @echo off
 setlocal
-title HD Extended - Sessao Jagex existente
+title HD Extended - RuneLite DEV - Jagex Accounts
 cd /d "%~dp0"
 
-echo Iniciando 117 HD e HD Extended 0.2.1 com a sessao Jagex existente.
-echo Os plugins do perfil normal foram importados para o perfil de teste.
-echo O cliente de teste usa o arquivo de credenciais do RuneLite diretamente.
+echo Iniciando 117 HD e HD Extended 0.2.1 no RuneLite DEV.
+echo Sem sessao salva, use Jagex Accounts ^> Add Jagex Account.
 echo.
 
 call gradlew.bat --no-daemon --max-workers=1 -PexistingJagexSession=true run

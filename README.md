@@ -30,7 +30,9 @@ O plugin 117 HD publicado atualmente precisa receber uma pequena integração pa
 
 ## Teste no Windows
 
-Após finalizar a sessão em outro cliente, abra `Iniciar-HD-Extended-Jagex.bat` para usar a sessão Jagex existente, ou `Iniciar-HD-Extended.bat` para o fluxo oficial **Jagex Accounts**.
+O atalho **RuneLite DEV** executa `Iniciar-HD-Extended-Jagex.bat`. Ele prioriza o arquivo de sessão do perfil DEV e, se estiver ausente, vazio ou ilegível, tenta o arquivo do RuneLite normal. Sem arquivo disponível, o cliente abre o painel **Jagex Accounts**. Use **Add Jagex Account** para entrar. A existência do arquivo não garante que a sessão esteja válida.
+
+Para abrir o painel diretamente, inclusive quando uma sessão salva falhar, execute `Iniciar-HD-Extended.bat`. Esse caminho usa apenas o perfil de desenvolvimento.
 
 O perfil de teste reside em `build/dev-home` desta versão. Na primeira preparação, `importNormalPlugins` importa a seleção de plugins e seus estados de ativação do perfil normal ativo, os JARs disponíveis no cache de plugins e as configurações do 117 HD. O cliente consulta o Plugin Hub para obter os JARs faltantes que estiverem disponíveis.
 

@@ -114,21 +114,23 @@ tasks.register('run', JavaExec) {
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = pluginMainClass
 
-	doFirst { developmentHome.mkdirs() }
 	jvmArgs "-ea", "-Xmx768M", "-Duser.home=${developmentHome.absolutePath}", "--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED"
-	if (providers.gradleProperty('existingJagexSession').getOrElse('false').toBoolean()) {
-		def credentials = new File(System.getProperty('user.home'), '.runelite/credentials.properties')
-		def isolatedRuneLiteDir = developmentHome.toPath().resolve('.runelite').toAbsolutePath().normalize()
-		def credentialsPath = credentials.toPath().toAbsolutePath().normalize()
-		def relativeCredentialsPath = isolatedRuneLiteDir.relativize(credentialsPath)
-		doFirst {
-			if (!credentials.isFile()) {
-				throw new GradleException('The existing RuneLite credentials file was not found.')
-			}
+	def preferExisting = providers.gradleProperty('existingJagexSession').getOrElse('false').toBoolean()
+	def normalFile = new File(System.getProperty('user.home'), '.runelite/credentials.properties')
+	def devDir = new File(developmentHome, '.runelite')
+	doFirst {
+		devDir.mkdirs()
+		def usable = { File f -> f.isFile() && f.canRead() && f.length() > 0 }
+		if (preferExisting && usable(new File(devDir, 'credentials.properties'))) {
+			logger.lifecycle('RuneLite DEV: usando a sessao local do perfil de teste.')
+		} else if (preferExisting && usable(normalFile) &&
+			devDir.toPath().root == normalFile.toPath().root) {
+			// RuneLite resolves this override relative to its own .runelite directory.
+			systemProperty 'runelite.credentials.path', devDir.toPath().relativize(normalFile.toPath()).toString()
+			logger.lifecycle('RuneLite DEV: usando a sessao existente do RuneLite normal.')
+		} else {
+			logger.lifecycle('RuneLite DEV: abrindo Jagex Accounts para login no perfil de teste.')
 		}
-		// RuneLite resolves this property relative to its own .runelite directory.
-		// The client reads its existing file in place; the development profile remains isolated.
-		jvmArgs "-Drunelite.credentials.path=${relativeCredentialsPath}"
 	}
 	args "--developer-mode", "--debug", "--disable-telemetry"
 }
