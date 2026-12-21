@@ -22,20 +22,44 @@ float waterNoise(vec2 p) {
                mix(hashWater(i + vec2(0, 1)), hashWater(i + vec2(1)), f.x), f.y);
 }
 
+// Intersect the output pixel's ray with the same horizontal surface as
+// the depth sample. Upscaling would otherwise repeat one wave per input pixel.
+vec3 waterAtOutput(vec3 point, vec2 sampleUv) {
+    vec2 offset = fUv - sampleUv;
+    float clipW = (viewProjection * vec4(point, 1.0)).w;
+    vec3 ray = point - cameraPosition;
+    vec3 adjusted = ray + 2.0 * clipW * (inverseViewProjection * vec4(offset, 0.0, 0.0)).xyz;
+    if (adjusted.y <= 0.0 || abs(adjusted.y - ray.y) > 0.1 * ray.y)
+        return point;
+    return cameraPosition + adjusted * (ray.y / adjusted.y);
+}
+
+// Conservative world-space length of a pixel projected onto horizontal
+// water. Avoid dFdx/dFdy in divergent branches at partially covered edges.
+float waterFootprint(vec3 point, vec3 view) {
+    float clipW = (viewProjection * vec4(point, 1.0)).w;
+    vec4 dy = inverseViewProjection[1];
+    float pixel = 2.0 * abs(clipW) * length(dy.xyz - point * dy.w) / float(textureSize(sceneDepth, 0).y);
+    return pixel / max(0.025, -view.y);
+}
+
 // Wave numbers are integer multiples of a 64-tile period. The normal is the
 // gradient of the superposed wave heights, anchored to the map, not the view.
-vec3 waveSlope(vec2 xz, float distanceToEye) {
+vec3 waveSlope(vec2 xz, float distanceToEye, float footprint) {
     float t = waterParams.z * 0.00153398079;
     vec2 p = mod(xz + worldOrigin, 8192.0) * 0.000766990394;
     vec4 phase = vec4(dot(p, vec2(66, 39)) - 1560.0*t,
                       dot(p, vec2(-48, 117)) - 2090.0*t,
                       dot(p, vec2(213, 58)) - 2980.0*t,
                       dot(p, vec2(118, -291)) + 3610.0*t);
-    vec4 w = cos(phase);
+    // Fade each frequency independently before it crosses the Nyquist limit.
+    vec4 radians = footprint * vec4(0.0588, 0.0970, 0.1693, 0.2409);
+    vec4 amplitude = 1.0 - smoothstep(vec4(0.65), vec4(3.14), radians);
+    vec4 w = cos(phase) * amplitude;
     float fine = 1.0 - smoothstep(1500.0, 5200.0, distanceToEye);
     vec2 slope = vec2(0.036, 0.021)*w.x + vec2(-0.013, 0.032)*w.y;
     slope += fine * (vec2(0.024, 0.006)*w.z + vec2(0.009, -0.021)*w.w);
-    float crest = dot(sin(phase), vec4(0.45, 0.31, 0.15, 0.09));
+    float crest = dot(sin(phase) * amplitude, vec4(0.45, 0.31, 0.15, 0.09));
     return vec3(slope * waterParams.x, crest * waterParams.x);
 }
 
@@ -111,13 +135,14 @@ float refractedBed(vec3 point, vec3 ray, float thickness, inout vec3 bed) {
 
 // Trace the transmitted ray against the opaque scene. Reject above-water
 // samples (banks, bridges and actors) instead of pulling them into the pool.
-vec3 shadeWater(vec3 base, vec3 point, vec3 view, vec3 normal, float crest, float coverage) {
+vec3 shadeWater(vec3 base, vec2 sampleUv, vec3 point, vec3 view, vec3 normal, float crest, float coverage, float footprint) {
     vec3 bottom;
-    bool valid = hasBed && bottomAt(fUv, bottom) && bottom.y > point.y + 0.35;
+    bool valid = hasBed && bottomAt(sampleUv, bottom) && bottom.y > point.y + 0.35;
     float thickness = valid ? clamp(bottom.y - point.y, 0.0, 420.0) : 88.0;
     vec3 transmitted = refract(-view, normal, 1.0 / 1.333);
     vec3 bed = base;
-    float visibility = valid ? refractedBed(point, transmitted, thickness, bed) : 0.0;
+    float detail = 1.0 - smoothstep(4.0, 26.0, footprint);
+    float visibility = valid && detail > 0.0 ? detail * refractedBed(point, transmitted, thickness, bed) : 0.0;
 
     vec2 p = (point.xz + worldOrigin) / 128.0;
     float t = waterParams.z;
@@ -128,7 +153,7 @@ vec3 shadeWater(vec3 base, vec3 point, vec3 view, vec3 normal, float crest, floa
     vec3 scatter = base * vec3(0.25, 0.67, 0.77) + light * vec3(0.01, 0.10, 0.07);
     vec3 shallow = mix(base, bed * vec3(0.88, 1.02, 1.01), visibility * 0.54);
     vec3 color = mix(scatter, shallow, transmission);
-    float ripple = waterNoise(p * 4.0 + normal.xz * 5.0 + vec2(0.11, -0.07)*t);
+    float ripple = mix(0.5, waterNoise(p * 4.0 + normal.xz * 5.0 + vec2(0.11, -0.07)*t), detail);
     float lattice = abs(sin(17.0*p.x + 4.0*ripple + t) + sin(19.0*p.y - 3.0*ripple - 1.3*t));
     float caustic = 1.0 - smoothstep(0.0, 0.18, lattice);
     color *= 1.0 + (0.14*caustic - 0.02) * waterParams.x * visibility * transmission.g;
@@ -140,17 +165,13 @@ vec3 shadeWater(vec3 base, vec3 point, vec3 view, vec3 normal, float crest, floa
     color = mix(color, sky, skylight);
     vec3 sun = sunlight + view;
     float spec = max(0.0, dot(normal, sun * inversesqrt(max(dot(sun, sun), 0.00001))));
-    float glint = pow(min(spec, 1.0), 460.0);
+    float glint = pow(min(spec, 1.0), 460.0) * detail;
     color += vec3(1.0, 0.96, 0.86) * light * glint * (0.13 + 0.24*ripple);
 
-    if (waterParams.y > 0.0) {
-        vec2 px = 1.0 / vec2(textureSize(waterCoverage, 0));
-        vec2 r = px * clamp(6200.0 / max(100.0, length(cameraPosition - point)), 1.0, 9.0);
-        float edge = 1.0 - min(min(textureLod(waterCoverage, fUv + vec2(r.x,0), 0.0).r,
-                                   textureLod(waterCoverage, fUv - vec2(r.x,0), 0.0).r),
-                               min(textureLod(waterCoverage, fUv + vec2(0,r.y), 0.0).r,
-                                   textureLod(waterCoverage, fUv - vec2(0,r.y), 0.0).r));
-        float shore = max(edge * 0.72, 1.0 - smoothstep(2.0, 23.0, thickness + 7.0*crest));
+    // A hole in the water mask can be a swimming actor or a pier. Only
+    // generate shoreline foam where the pre-water bed is actually shallow.
+    if (waterParams.y > 0.0 && valid && thickness < 31.0 && detail > 0.0) {
+        float shore = (1.0 - smoothstep(2.0, 23.0, thickness + 7.0*crest)) * detail;
         float flecks = waterNoise(p * 26.0 + ripple * 2.1);
         float foam = smoothstep(0.36, 0.79, 0.6*ripple + 0.4*flecks + 0.16*crest);
         color = mix(color, vec3(0.88, 0.97, 1.0) * min(1.0, 1.5*light+0.12),

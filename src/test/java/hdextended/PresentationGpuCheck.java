@@ -288,6 +288,7 @@ public final class PresentationGpuCheck {
 			checkLighting();
 			checkWater();
 			checkMaterial();
+			checkPond();
 			checkMist();
 			checkHorizon();
 		} finally {
@@ -555,6 +556,105 @@ public final class PresentationGpuCheck {
 		settings.ssr = 100;
 		measure("water-reflected", base, true);
 		settings.ssr = settings.water = 0;
+		assertFalse(draw(true));
+	}
+
+	// A flat lake viewed at a shallow angle, with a small foreground
+	// silhouette, a deep uniform bed and a contrasting bank 28 tiles away.
+	private void pond(float time) {
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 3200 * 128, 3200 * 128, time,
+			new float[]{ 0.6f, -0.6f, 0.53f });
+		glClearDepth(.5 + 50.0 / 3650);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR, 0, new float[]{ .29f, .26f, .17f, 1 });
+		glEnable(GL_SCISSOR_TEST);
+		for (int y = 0; y < 200; ++y) {
+			double z = 560.0 * H / (H * .5 - y - .5);
+			glScissor(0, y, W, 1);
+			glClearDepth(.5 + 50.0 / z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ .16f, .31f, .36f, 1 });
+		}
+		glDisable(GL_SCISSOR_TEST);
+		pass.captureBeforeWater(scene, GL_RGBA8, SIZE);
+		glEnable(GL_SCISSOR_TEST);
+		for (int y = 0; y < 200; ++y) {
+			double z = 400.0 * H / (H * .5 - y - .5);
+			glScissor(0, y, W, 1);
+			glClearDepth(.5 + 50.0 / z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ .42f, .69f, .82f, 1 });
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
+		}
+		for (int y = -11; y <= 11; ++y) {
+			int span = (int) (23 * Math.sqrt(1 - y * y / 144.0));
+			glScissor(W / 2 - span, 80 + y, 2 * span, 1);
+			glClearDepth(.5 + 50.0 / 1090);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ .96f, .90f, .65f, 1 });
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 0, 0, 0, 1 });
+		}
+		glDisable(GL_SCISSOR_TEST);
+	}
+
+	private void checkPond() throws Exception {
+		settings.water = 100;
+		settings.waves = 75;
+		settings.trace = false;
+		settings.foam = 0;
+		pond(.25f);
+		ByteBuffer base = original();
+		ByteBuffer noFoam = measure("pond-clean", base, true);
+		settings.foam = 100;
+		ByteBuffer foam = measure("pond-foam", base, true);
+		settings.ssr = 100;
+		ByteBuffer reflected = measure("pond-reflection", base, true);
+		int halo = 0, bands = 0, peak = 0;
+		for (int y = 0; y < 200; y++) for (int x = 64; x < W - 64; x++) {
+			int k = (y * W + x) * 4;
+			if (Math.abs(x - W / 2) < 36 && Math.abs(y - 80) < 24 && rgb(foam, k) != rgb(noFoam, k)) halo++;
+			if (y > 171 && y < 199) {
+				int jump = Math.abs((reflected.get(k + 2) & 255) - (reflected.get(k + 2 - W * 4) & 255));
+				if (jump > 24) bands++;
+				peak = Math.max(peak, jump);
+			}
+		}
+		System.out.printf("Pond: foam halo pixels=%d, distant jumps=%d, max blue step=%d%n", halo, bands, peak);
+		assertEquals("no false shoreline around an object in deep water", 0, halo);
+		assertEquals("no distant alternating bands", 0, bands);
+		assertTrue("distant water stays smooth", peak <= 12);
+		int bank = (198 * W + W / 2) * 4 + 2;
+		assertTrue("bank reflection remains visible", (foam.get(bank) & 255) - (reflected.get(bank) & 255) > 20);
+		int center = (80 * W + W / 2) * 4;
+		assertEquals(rgb(base, center), rgb(reflected, center));
+		// Upscale the same depth texture and vary the wave phase. The
+		// foreground must still be dry and the far reflection continuous.
+		pond(2.7f);
+		settings.trace = true;
+		int[] large = {0, 0, W * 2, H * 2};
+		int out = target(0, false, large[2], large[3]);
+		int buffer = glGetInteger(GL_RENDERBUFFER_BINDING);
+		try {
+			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, large, out, vao, GL_LINEAR, true,
+				INVERSE, PROJECTION, new float[3]));
+			ByteBuffer result = BufferUtils.createByteBuffer(W * H * 16);
+			glReadPixels(0, 0, W * 2, H * 2, GL_RGBA, GL_UNSIGNED_BYTE, result);
+			assertEquals(rgb(base, center), rgb(result, (160 * W * 2 + W) * 4));
+			int maxStep = 0;
+			for (int y = 346; y < 397; y++) for (int x = 128; x < W * 2 - 128; x++) {
+				int k = (y * W * 2 + x) * 4 + 2;
+				int step = Math.abs((result.get(k) & 255) - (result.get(k - W * 8) & 255));
+				maxStep = Math.max(maxStep, step);
+			}
+			System.out.printf("Pond 2x: max blue step=%d%n", maxStep);
+			assertTrue("no upscaled distant bands", maxStep <= 12);
+		} finally {
+			glDeleteFramebuffers(out);
+			glDeleteRenderbuffers(buffer);
+			glViewport(0, 0, W, H);
+		}
+		settings.water = settings.ssr = settings.foam = 0;
 		assertFalse(draw(true));
 	}
 

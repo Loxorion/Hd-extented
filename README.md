@@ -1,4 +1,4 @@
-# HD Extended 0.8.0
+# HD Extended 0.8.1
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.8.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.8.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ O contador superior está sempre ligado com o complemento. Mostra apenas o FPS d
 
 #### Fluidez e proteção da interface
 
-A v0.8.0 preserva o quadro original nos blocos ocupados pela interface e fora da área de jogo. O modo adaptativo encurta uma sequência atrasada quando uma captura mais nova chega. Em cortes bruscos ou quando o movimento estimado não combina com a imagem, a saída prioriza o quadro recente. O modo fixo continua disponível para comparação.
+Desde a v0.8.0, o complemento preserva o quadro original nos blocos ocupados pela interface e fora da área de jogo. O modo adaptativo encurta uma sequência atrasada quando uma captura mais nova chega. Em cortes bruscos ou quando o movimento estimado não combina com a imagem, a saída prioriza o quadro recente. O modo fixo continua disponível para comparação.
 
 Enquanto há apresentações, o painel mostra **Captura → saída**, o tempo médio desde a captura do Windows até o retorno de Present, e **Intervalo P95**, o tempo que 95% dos intervalos entre envios não ultrapassaram. Passe o mouse sobre as medidas para ver os quadros gerados e os intermediários pulados no período. Esses números excluem o tempo entre o clique e o início da captura e o atraso físico da tela.
 
@@ -126,6 +126,10 @@ Com o renderizador moderno do **117 HD** em perspectiva, abra **HD Extended → 
 | Espuma | 40% | Forma manchas de espuma nos trechos rasos e junto às margens. Requer Água natural. |
 | Traçar refração | Desligado | Segue o raio de luz desviado na superfície até o leito visível. Usa até 12 passos e 5 refinamentos. Desligado, o cálculo aproxima o fundo por um plano na profundidade medida. |
 | Reflexos SSR | 45% | Traça raios de reflexão com até 40 passos e 7 refinamentos a partir da inclinação das ondas. |
+
+A partir da v0.8.1, a espuma adicional exige um fundo raso visível. Um animal, uma pilastra ou outro objeto em água profunda deixa de gerar espuma só por interromper a superfície. Sem uma leitura válida do fundo, a espuma do 117 HD continua visível. Ao longe, as ondas mais finas perdem intensidade gradualmente. A busca dos reflexos ignora a água que reflete a própria superfície e preserva os reflexos curtos junto à margem.
+
+Para conferir a correção, mantenha a câmera baixa e enquadre um animal nadando e a margem oposta. Em **Comparar**, observe se há um contorno ao alternar **Espuma** de 0% a 100%. Depois confira a margem em movimento com **Reflexos SSR** ligado e desligado. Para isolar o efeito da interpolação, faça a primeira comparação com o processamento externo desativado.
 
 Teste primeiro em **Comparar**, com um rio atravessando o centro da tela. Zere **Reflexos SSR** para examinar a transparência e as ondas. Alterne **Traçar refração** perto de pedras submersas ou de uma margem inclinada. Para avaliar os reflexos, aumente o controle e abaixe a câmera até enquadrar a ponte e a água.
 
@@ -175,8 +179,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.8.0.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.8.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.8.1.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.8.1.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

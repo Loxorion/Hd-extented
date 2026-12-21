@@ -153,17 +153,28 @@ bool depthGap(vec3 point, out vec2 uv, out float gap) {
     uv = clip.xy / clip.w * 0.5 + 0.5;
     if (any(lessThanEqual(uv, vec2(0))) || any(greaterThanEqual(uv, vec2(1))))
         return false;
+    // A reflected ray rises above the surface. Nearest depth on an oblique
+    // water plane can alternate in front of and behind the ray by an entire
+    // texel. Never use that self-intersection to terminate the search.
+    ivec2 pixel = ivec2(uv * vec2(textureSize(sceneDepth, 0)));
+    if (texelFetch(waterCoverage, pixel, 0).r > 0.5) {
+        gap = -1.0;
+        return true;
+    }
     vec3 visible;
-    if (!worldPosition(ivec2(uv * vec2(textureSize(sceneDepth, 0))), visible))
+    if (!worldPosition(pixel, visible))
         return false;
     gap = dot(point - visible, normalize(point - cameraPosition));
     return true;
 }
 
-vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage) {
+vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage, float footprint) {
     // In 117 HD world space Y increases downwards.
     vec3 up = vec3(0, -1, 0);
     float facing = clamp(dot(view, normal), 0.0, 1.0);
+    // At the bank a short reflection should stay attached even when each
+    // pixel spans a large piece of water. Suppress long paths first.
+    coverage *= (1.0 - smoothstep(56.0, 140.0, footprint)) * smoothstep(0.025, 0.15, -view.y);
     if (coverage < 0.01 || facing <= 0.025)
         return vec4(0.0);
     vec3 ray = reflect(-view, normal);
@@ -193,13 +204,14 @@ vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage) {
             else
                 hi = mid;
         }
-        if (!depthGap(start + hi * ray, uv, gap) || abs(gap) > 24.0 ||
-            textureLod(waterCoverage, uv, 0.0).r > 0.5)
+        if (!depthGap(start + hi * ray, uv, gap) || abs(gap) > 24.0)
             break;
         vec2 border = min(uv, 1.0 - uv);
         float fade = smoothstep(0.0, 0.06, min(border.x, border.y)) * (1.0 - smoothstep(960.0, 1680.0, hi));
+        fade *= 1.0 - 0.85 * smoothstep(10.0, 44.0, footprint) * smoothstep(0.0, 1450.0, hi);
         float fresnel = 0.35 + 0.59 * pow(1.0 - facing, 3.0);
         fade *= 1.0 - smoothstep(6.0, 24.0, abs(gap));
+        fade *= smoothstep(0.35, 0.95, 1.0 - textureLod(waterCoverage, uv, 0.0).r);
         vec3 radiance = textureLod(sceneColor, uv, 0.0).rgb;
         // Soften distant reflected detail without dragging blue water over silhouettes.
         vec2 blur = vec2(0.7 + 1.6 * waterParams.x * smoothstep(10.0, 850.0, hi)) /
@@ -311,12 +323,16 @@ void main() {
             if (naturalWater + waterReflections > 0.0)
                 water = texelFetch(waterCoverage, pixel, 0).r;
             if (water > 0.01 && view.y < 0.0) {
-                vec3 wave = waveSlope(world.xz, length(cameraPosition - world));
+                vec2 sampleUv = (vec2(pixel) + 0.5) / vec2(size);
+                world = waterAtOutput(world, sampleUv);
+                view = normalize(cameraPosition - world);
+                float footprint = waterFootprint(world, view);
+                vec3 wave = waveSlope(world.xz, length(cameraPosition - world), footprint);
                 vec3 normal = normalize(vec3(wave.x, -1.0, wave.y));
                 if (naturalWater > 0.0)
-                    surface = shadeWater(center.rgb, world, view, normal, wave.z, water);
+                    surface = shadeWater(center.rgb, sampleUv, world, view, normal, wave.z, water, footprint);
                 if (waterReflections > 0.0)
-                    reflection = traceWater(world, view, normal, water);
+                    reflection = traceWater(world, view, normal, water, footprint);
             }
         }
     }
