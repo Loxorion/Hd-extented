@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.10.1";
+	String VERSION = "0.11.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -208,7 +208,7 @@ public interface HdExtendedConfig extends Config {
 	}
 
 	enum Reconstruction {
-		STANDARD("Standard"), NEURAL("Local neural"), LANCZOS("Lanczos 2"), OPTI_FSR("Opti • FSR 1");
+		STANDARD("Standard"), NEURAL("Local neural"), LANCZOS("Lanczos 2"), OPTI_FSR("Opti • FSR 1"), NEURAL_SR("Neural Super Resolution");
 
 		private final String label;
 		Reconstruction(String label) { this.label = label; }
@@ -217,10 +217,23 @@ public interface HdExtendedConfig extends Config {
 		public String toString() { return label; }
 	}
 
-	@Portuguese(name = "Reconstrução", tip = "Opti usa os filtros FSR 1 do OptiScaler em OpenGL. EASU amplia abaixo de 100% de Game resolution. RCAS realça a resolução nativa. Sem a DLL do OptiScaler.")
+	@Portuguese(name = "Reconstrução", tip = "Opti usa FSR 1. Neural Super Resolution usa uma rede local treinada para reconstruir detalhes em resoluções menores.")
 	@ConfigItem(keyName = "reconstruction", name = "Reconstruction", position = 6,
-		description = "Opti uses FSR 1 filters in OpenGL. EASU upscales below 100% game resolution. RCAS sharpens at native resolution.")
+		description = "Opti uses FSR 1. Neural Super Resolution uses a locally trained network to reconstruct detail when upscaling.")
 	default Reconstruction reconstruction() { return Reconstruction.STANDARD; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Antialiasing temporal", tip = "Combina duas amostras da cena reprojetadas pela profundidade. Rejeita mudanças de cor, objetos em movimento e cortes. Zero desliga.")
+	@ConfigItem(keyName = "temporalAa", name = "Temporal antialiasing", section = SCALING, position = 5,
+		description = "Reprojects the previous scene sample using depth. Rejects changing surfaces and camera cuts. Zero disables.")
+	default int temporalAa() { return 25; }
+
+	@Portuguese(name = "Qualidade adaptativa 4K", tip = "Reduz a quantidade de amostras dos efeitos de distância em resoluções altas.")
+	@ConfigItem(keyName = "adaptiveQuality", name = "Adaptive 4K quality", section = SCALING, position = 6,
+		description = "Reduces distant-effect samples at high scene resolutions.")
+	default boolean adaptiveQuality() { return true; }
+
 
 	enum FrameGeneration {
 		OFF("Off", 1), X2("2x", 2), X3("3x", 3), X4("4x", 4),

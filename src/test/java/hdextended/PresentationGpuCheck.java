@@ -25,7 +25,10 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
-		int mist, start = 28, clouds, cinematic, rays;
+		int mist, start = 28, clouds, cinematic, rays, temporal;
+		boolean adaptive = true;
+		public int temporalAa() { return temporal; }
+		public boolean adaptiveQuality() { return adaptive; }
 		public int sunRays() { return rays; }
 		public int volumetricClouds() { return clouds; }
 		public int cinematicLighting() { return cinematic; }
@@ -148,9 +151,76 @@ public final class PresentationGpuCheck {
 			assertNotEquals(scaled, easu);
 			assertNotEquals(linear, easu);
 		}
+		settings.method = HdExtendedConfig.Reconstruction.NEURAL_SR;
+		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, larger, output, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3]));
+		ByteBuffer neural = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,neural);
+		if (requireEffect) assertNotEquals(linear,neural);
 		settings.method = HdExtendedConfig.Reconstruction.STANDARD;
 		glDeleteFramebuffers(original);
 		assertEquals(GL_NO_ERROR, glGetError());
+	}
+
+	private static double analytic(double x,double y,int width) {
+		double axis=.81*x+.586*y;
+		if (x<width/3.0) return .5+.38*Math.sin(axis*1.32);
+		if (x<width*2.0/3) return .48+.37*Math.tanh(3.9*Math.sin(axis*.45));
+		return .52+.35*Math.sin(axis*.83)*Math.cos(y*.46+x*.23);
+	}
+
+	private void checkNeuralResolution() {
+		int sw=240,sh=144,w=sw*2,h=sh*2;
+		pass.destroyTarget();
+		int out=target(0,false,w,h);
+		int outBuffer=glGetInteger(GL_RENDERBUFFER_BINDING);
+		int source=target(0,false,sw,sh);
+		int sourceBuffer=glGetInteger(GL_RENDERBUFFER_BINDING);
+		try {
+			glViewport(0,0,sw,sh);
+			ByteBuffer input=BufferUtils.createByteBuffer(sw*sh*4);
+			double[] offsets={-.375,-.125,.125,.375};
+			for (int y=0;y<sh;y++) for(int x=0;x<sw;x++) {
+				double average=0;
+				for(double dx:offsets) for(double dy:offsets) average+=analytic(x+dx,y+dy,sw)/16;
+				byte q=(byte)Math.round(average*255);
+				input.put(q).put(q).put(q).put((byte)255);
+			}
+			GL11.glRasterPos2f(-1,-1);
+			GL11.glDrawPixels(sw,sh,GL_RGBA,GL_UNSIGNED_BYTE,input.flip());
+			double[] rmse=new double[2];
+			for(int mode=0;mode<2;mode++) {
+				if (mode==0) {
+					glBindFramebuffer(GL_READ_FRAMEBUFFER,source);
+					glBindFramebuffer(GL_DRAW_FRAMEBUFFER,out);
+					glBlitFramebuffer(0,0,sw,sh,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+					glBindFramebuffer(GL_READ_FRAMEBUFFER,out);
+				} else {
+					settings.method=HdExtendedConfig.Reconstruction.NEURAL_SR;
+					assertTrue(pass.draw(source,GL_RGBA8,new int[]{sw,sh},new int[]{0,0,w,h},
+						out,vao,GL_LINEAR,false,INVERSE,PROJECTION,new float[3]));
+				}
+				ByteBuffer pixels=BufferUtils.createByteBuffer(w*h*4);
+				glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+				double squared=0;
+				int count=0;
+				for(int y=4;y<h-4;y++) for(int x=4;x<w-4;x++) {
+					if(Math.abs(x-w/3)<4 || Math.abs(x-w*2/3)<4) continue;
+					double expected=analytic((x+.5)/2-.5,(y+.5)/2-.5,sw);
+					double actual=(pixels.get((y*w+x)*4)&255)/255.0;
+					squared+=(expected-actual)*(expected-actual);
+					count++;
+				}
+				rmse[mode]=Math.sqrt(squared/count);
+			}
+			assertTrue("Neural reconstruction did not reduce analytic image error",rmse[1]<rmse[0]);
+			System.out.printf("GPU neural SR RMSE: bilinear %.5f, neural %.5f%n",rmse[0],rmse[1]);
+		} finally {
+			pass.destroyTarget();
+			settings.method=HdExtendedConfig.Reconstruction.STANDARD;
+			glDeleteFramebuffers(out); glDeleteFramebuffers(source);
+			glDeleteRenderbuffers(outBuffer); glDeleteRenderbuffers(sourceBuffer);
+			glViewport(0,0,W,H);
+		}
 	}
 
 	private void checkScale(HdExtendedConfig.RenderScale mode, int sw, int sh, int w, int h) {
@@ -230,6 +300,7 @@ public final class PresentationGpuCheck {
 		try {
 			assertFalse(draw(true));
 			checkReconstruction(input);
+			checkNeuralResolution();
 			checkScale(HdExtendedConfig.RenderScale.HD, 1280, 720, 1920, 1080);
 			checkScale(HdExtendedConfig.RenderScale.QHD, 1920, 1080, 2560, 1440);
 			checkScale(HdExtendedConfig.RenderScale.UHD, 2560, 1440, 3840, 2160);
@@ -297,6 +368,8 @@ public final class PresentationGpuCheck {
 			checkHorizon();
 			checkWeather();
 			checkTerrainContinuity();
+			checkTemporal();
+			checkAdaptive4k();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -393,6 +466,97 @@ public final class PresentationGpuCheck {
 		settings.ao=settings.gi=0;
 		assertFalse(draw(true));
 	}
+
+	private void checkTemporal() {
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		settings.temporal=100;
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,100,100,0,new float[]{0,-1,0});
+		glClearDepth(.5+50.0/800);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR,0,new float[]{.54f,.54f,.54f,1});
+		assertTrue(draw(true)); // first frame supplies history
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,100,100,1,new float[]{0,-1,0});
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W/2,H/2,1,1);
+		glClearBufferfv(GL_COLOR,0,new float[]{.50f,.50f,.50f,1});
+		glDisable(GL_SCISSOR_TEST);
+		assertTrue(draw(true));
+		ByteBuffer pixel=BufferUtils.createByteBuffer(4);
+		glReadPixels(W/2,H/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+		int stable=pixel.get(0)&255;
+		assertTrue("stable subpixel sample is filtered",stable>128 && stable<138);
+
+		// A newly exposed surface must not carry the preceding image.
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,100,100,2,new float[]{0,-1,0});
+		glClearDepth(.8);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR,0,new float[]{.15f,.15f,.15f,1});
+		assertTrue(draw(true));
+		glReadPixels(W/2,H/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+		assertEquals(38,pixel.get(0)&255,1);
+		// Scene coordinate changes invalidate history before reprojection.
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,228,100,3,new float[]{0,-1,0});
+		glClearBufferfv(GL_COLOR,0,new float[]{.75f,.75f,.75f,1});
+		assertTrue(draw(true));
+		glReadPixels(W/2,H/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+		assertEquals(191,pixel.get(0)&255,1);
+		settings.temporal=0;
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{0,-1,0});
+		assertFalse(draw(true));
+		System.out.printf("Temporal sample 128 -> %d, depth and scene cut reset OK%n",stable);
+	}
+
+
+	private void checkAdaptive4k() {
+		pass.destroyTarget();
+		int[] size={2560,1440}, viewport={0,0,3840,2160};
+		int out=target(0,false,viewport[2],viewport[3]);
+		int outBuffer=glGetInteger(GL_RENDERBUFFER_BINDING);
+		int source=target(0,true,size[0],size[1]);
+		int depthBuffer=glGetInteger(GL_RENDERBUFFER_BINDING);
+		int colorBuffer=glGetFramebufferAttachmentParameteri(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+		try {
+			glClearColor(.46f,.50f,.32f,1);
+			glClearDepth(.5+50.0/860);
+			glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(0,size[1]/2,size[0],size[1]/2);
+			glClearColor(.38f,.55f,.78f,1);
+			glClearDepth(0);
+			glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+			glDisable(GL_SCISSOR_TEST);
+			pass.setAtmosphere(new float[]{.32f,.45f,.65f});
+			settings.ao=40; settings.gi=35; settings.clouds=40; settings.rays=40;
+			settings.method=HdExtendedConfig.Reconstruction.NEURAL_SR;
+			pass.prepareScene(source,size,0,true,0,0,0,new float[]{0,-.2f,.98f});
+			long[] elapsed=new long[2];
+			for (int i=0;i<2;i++) {
+				settings.adaptive=i!=0;
+				assertTrue(pass.draw(source,GL_RGBA8,size,viewport,out,vao,GL_LINEAR,true,INVERSE,PROJECTION,new float[3]));
+				int query=glGenQueries();
+				glBeginQuery(GL_TIME_ELAPSED,query);
+				assertTrue(pass.draw(source,GL_RGBA8,size,viewport,out,vao,GL_LINEAR,true,INVERSE,PROJECTION,new float[3]));
+				glEndQuery(GL_TIME_ELAPSED);
+				elapsed[i]=glGetQueryObjectui64(query,GL_QUERY_RESULT);
+				glDeleteQueries(query);
+			}
+			assertEquals(GL_NO_ERROR,glGetError());
+			System.out.printf("4K isolated GPU pass (1440p input): standard %.2f ms; adaptive %.2f ms%n",elapsed[0]/1e6,elapsed[1]/1e6);
+		} finally {
+			settings.ao=settings.gi=settings.clouds=settings.rays=0;
+			settings.adaptive=true; settings.method=HdExtendedConfig.Reconstruction.STANDARD;
+			pass.setAtmosphere(null);
+			pass.destroyTarget();
+			glDeleteFramebuffers(out); glDeleteFramebuffers(source);
+			glDeleteRenderbuffers(outBuffer); glDeleteRenderbuffers(depthBuffer); glDeleteRenderbuffers(colorBuffer);
+			glViewport(0,0,W,H);
+		}
+	}
+
 
 	private int mistSample(double tiles, int x) {
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);

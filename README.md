@@ -1,4 +1,4 @@
-# HD Extended 0.10.1
+# HD Extended 0.11.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.10.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.11.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -49,6 +49,14 @@ Em **Escala**, escolha uma altura interna para a cena 3D. Os três exemplos usam
 Aqui 2K significa 1440p. A saída real acompanha a área do jogo, incluindo mudanças de janela e escala de tela. O painel mostra a entrada e a saída medidas no renderizador. As opções acima preservam a proporção e limitam a entrada à altura da área disponível. Uma janela menor que 4K continua no tamanho atual. **Nativa** usa 100%. **Personalizada** permite de 50% a 150%. Valores acima de 100% suavizam bordas por superamostragem e aumentam o custo de GPU. A interface continua separada da cena 3D.
 
 Para comparar a reconstrução na mesma escala, use **Visualização → Comparar**. As duas metades usam a mesma resolução interna. Para avaliar uma mudança de escala, alterne com Nativa sem mover a câmera.
+
+### Reconstrução neural e qualidade temporal (0.11.0)
+
+**Neural Super Resolution** é uma rede espacial local treinada com pares de amostras em baixa resolução e valores subpixel de referência. Ela reconstrói a luminância das texturas existentes e usa os limites da vizinhança para reduzir halos. Na resolução nativa, usa a restauração local de luminância. O treinamento pode ser repetido com `python tools/train_super_resolution.py`.
+
+**Antialiasing temporal** reprojeta a amostra anterior da cena pela profundidade e pelas matrizes de câmera. Rejeita cortes, superfícies diferentes, mudanças de cor, água e detalhes com contraste elevado. É um filtro temporal de dois quadros sem deslocamento de amostragem no renderizador original. Zero desliga. **Qualidade adaptativa 4K** reduz o orçamento de amostras de água distante, iluminação e atmosfera nas saídas de alta resolução. As predefinições incluem os dois controles.
+
+A reconstrução preserva as texturas originais. As melhorias na água usam refração e reflexos traçados contra a profundidade visível, com filtragem limitada pelas descontinuidades da cena. Ray tracing completo da geometria do mapa e reconstrução de materiais PBR ausentes exigem dados que a integração de apresentação atual não disponibiliza.
 
 ### Visibilidade e névoa
 
@@ -193,8 +201,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.10.1.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.10.1.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.11.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.11.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

@@ -30,7 +30,7 @@ float cloudDensity(vec3 p) {
     vec3 q = vec3((p.xz + worldOrigin) / 2600.0, height * 1.6);
     float phase = waterParams.z * (6.28318530718 / 4096.0);
     q.xy += vec2(sin(phase), cos(phase)) * 1.5;
-    float shape = volumeNoise(q) * 0.63 + volumeNoise(q * 2.1) * 0.26 + volumeNoise(q * 4.3) * 0.11;
+    float shape = volumeNoise(q) * 0.57 + volumeNoise(q * 2.1) * 0.28 + volumeNoise(q * 4.3) * 0.15;
     return envelope * smoothstep(0.52 - 0.14 * weather.x, 0.83, shape);
 }
 
@@ -45,18 +45,20 @@ vec3 volumetricSky(vec3 background) {
     float end = min(16000.0, (-CLOUD_TOP - cameraPosition.y) / ray.y);
     if (end <= begin) return background;
 
-    float stepLength = (end - begin) / 14.0;
+    int steps = qualityLevel < .9 ? 11 : 16;
+    float stepLength = (end - begin) / float(steps);
     vec3 sky = sqrt(clamp(mistColor, 0.0, 1.0));
     float day = smoothstep(-0.08, 0.25, -sunlight.y) * smoothstep(0.025, 0.25, dot(sky, LUMA));
     vec3 sun = normalize(sunlight + vec3(0.0, -0.0001, 0.0));
     float glow = pow(max(dot(ray, sun), 0.0), 8.0);
     vec3 accumulated = vec3(0);
     float transmission = 1.0;
-    for (int i = 0; i < 14; ++i) {
+    for (int i = 0; i < steps; ++i) {
         vec3 p = cameraPosition + ray * (begin + (float(i) + 0.5) * stepLength);
         float density = cloudDensity(p);
         if (density < 0.002) continue;
         float lightDepth = cloudDensity(p + sun * 240.0) + cloudDensity(p + sun * 640.0);
+        if(qualityLevel>.9 && density>.10) lightDepth += .35*cloudDensity(p+sun*1050.0);
         float lit = exp(-2.6 * lightDepth);
         vec3 ambient = mix(sky * 0.37, mix(sky, vec3(0.64, 0.69, 0.75), 0.45), day);
         vec3 radiance = ambient + day * lit * (0.34 + 0.22 * glow) * vec3(1.0, 0.90, 0.74);
@@ -88,11 +90,12 @@ vec3 cinematicScatter(vec3 color) {
     vec3 endpoint;
     float distanceToSurface = worldPosition(pixel,endpoint) ? length(endpoint-cameraPosition) : 10000.0;
     float path = min(distanceToSurface, 10000.0);
-    float slice = path / 12.0;
+    int raySamples = qualityLevel < .9 ? 9 : 15;
+    float slice = path / float(raySamples);
     float transmission = 1.0;
     float exposure = 0.0;
-    for (int i = 0; i < 12; ++i) {
-        float t = (float(i)+0.5)/12.0;
+    for (int i = 0; i < raySamples; ++i) {
+        float t = (float(i)+0.5)/float(raySamples);
         vec2 q = fUv + delta * t;
         float depth = textureLod(sceneDepth, q, 0.0).r;
         float visibility = depth == 0.0 ? dot(textureLod(sceneColor, q, 0.0).rgb, LUMA) : 0.0;

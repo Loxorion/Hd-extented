@@ -6,10 +6,10 @@ import java.util.Map;
 /** One-shot templates. The underlying editable values remain the source of truth. */
 enum RenderPreset {
 	CUSTOM("Custom", "Personalizado"),
-	PERFORMANCE("Performance", "Desempenho", 67, 35, 20, 0, 0, 0, 30, 25, 20, 0, false, 0, 15, 0),
-	BALANCED("Balanced", "Equilibrado", 75, 40, 40, 15, 25, 15, 65, 40, 35, 25, false, 30, 30, 25),
-	QUALITY("Quality", "Qualidade", 85, 35, 50, 20, 40, 35, 85, 50, 45, 55, true, 55, 50, 50),
-	ULTRA("Ultra", "Ultra", 100, 30, 55, 25, 55, 50, 100, 55, 55, 80, true, 75, 65, 75);
+	PERFORMANCE("Performance", "Desempenho", 67, 35, 20, 0, 0, 0, 30, 25, 20, 0, false, 0, 15, 0, 0, true),
+	BALANCED("Balanced", "Equilibrado", 75, 40, 40, 15, 25, 15, 65, 40, 35, 25, false, 30, 30, 25, 25, true),
+	QUALITY("Quality", "Qualidade", 85, 35, 50, 20, 40, 35, 85, 50, 45, 55, true, 55, 50, 50, 40, true),
+	ULTRA("Ultra", "Ultra", 100, 30, 55, 25, 55, 50, 100, 55, 55, 80, true, 75, 65, 75, 50, false);
 
 	final String english, portuguese;
 	private final Map<String, String> values = new LinkedHashMap<>();
@@ -21,7 +21,7 @@ enum RenderPreset {
 
 	RenderPreset(String english, String portuguese, int scale, int sharpness, int clarity, int bloom,
 		int ao, int indirect, int water, int waves, int foam, int reflections, boolean trace,
-		int clouds, int cinematic, int rays) {
+		int clouds, int cinematic, int rays, int temporal, boolean adaptive) {
 		this(english, portuguese);
 		set("renderScale", scale == 100 ? "NATIVE" : "CUSTOM");
 		set("customScale", scale);
@@ -39,6 +39,8 @@ enum RenderPreset {
 		set("volumetricClouds", clouds);
 		set("cinematicLighting", cinematic);
 		set("sunRays", rays);
+		set("temporalAa", temporal);
+		set("adaptiveQuality", adaptive);
 	}
 
 	private void set(String key, Object value) {

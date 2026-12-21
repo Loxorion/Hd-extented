@@ -6,6 +6,7 @@
 Texture2D<float4> older : register(t0);
 Texture2D<float4> newer : register(t1);
 Texture2D<float4> motion : register(t2);
+Texture2D<float4> reverseMotion : register(t3);
 SamplerState linearClamp : register(s0);
 cbuffer Display : register(b0) {
     float2 pixel;
@@ -148,7 +149,15 @@ float4 Output(Vertex v) : SV_Target {
             // correspondence check, never a second layer of color or detail.
             float context = abs(luma(older.SampleLevel(linearClamp, from, 1).rgb) -
                                 luma(newer.SampleLevel(linearClamp, to, 1).rgb));
-            if (context < 0.08 && max(delta.r,max(delta.g,delta.b)) <= 0.035 + 0.075*f.z) {
+            int2 reverseCell = clamp(int2(from*size),0,int2(width,height)-1);
+            float3 reverse = reverseMotion.Load(int3(reverseCell,0)).xyz;
+            float disagreement = length(f.xy + reverse.xy);
+            float mismatch = max(delta.r,max(delta.g,delta.b));
+            // A confident inverse trajectory that fails the round trip marks
+            // occlusion or an ambiguous match. Keep very close color matches.
+            bool consistent = reverse.z < 0.40 || disagreement <= 4.0
+                || (mismatch < 0.025 && context < 0.025);
+            if (consistent && context < 0.08 && mismatch <= 0.035 + 0.075*f.z) {
                 rgb = b;
                 sampleAt = to;
             }

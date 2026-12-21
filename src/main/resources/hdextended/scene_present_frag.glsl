@@ -3,6 +3,8 @@
 uniform sampler2D sceneColor;
 uniform sampler2D sceneDepth;
 uniform float sharpness;
+uniform float qualityLevel;
+uniform bool neuralUpscale;
 uniform float clarity;
 uniform float bloom;
 uniform int preview;
@@ -103,8 +105,9 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
             float limit = HALF_PI + n;
             float closestCos = cos(limit);
             ivec2 source = pixel;
-            for (int j = 0; j < 3; ++j) {
-                float t = (float(j) + 0.65) / 3.0;
+            int taps = qualityLevel < .9 && length(tangent) > 5.0 ? 2 : 3;
+            for (int j = 0; j < taps; ++j) {
+                float t = (float(j) + 0.65) / float(taps);
                 float stride = max(1.0, reach * t * t);
                 ivec2 q = pixel + ivec2(round(axis * float(side) * stride));
                 vec3 p;
@@ -136,7 +139,12 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
             if (indirectLight > 0.0) {
                 // One diffuse bounce from the visible part of the occluder.
                 vec3 radiance = texelFetch(sceneColor, source, 0).rgb;
-                bounce += blocked * radiance * radiance;
+                vec3 emitter;
+                if (worldPosition(source, emitter)) {
+                    vec3 direction = normalize(emitter-center);
+                    float receiver = clamp(dot(normal,direction),0.0,1.0);
+                    bounce += blocked * radiance * radiance * (0.65+0.35*receiver);
+                }
             }
         }
     }
@@ -183,8 +191,10 @@ vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage, float footp
         return vec4(0.0);
     vec3 start = center + up * 2.0;
     float previous = 0.0;
-    for (int i = 1; i <= 40; ++i) {
-        float travel = 2.0 * float(i) + float(i * i);
+    int steps = qualityLevel < .9 && footprint > 7.0 ? 30 : 40;
+    for (int i = 1; i <= steps; ++i) {
+        float step = float(i) * 40.0 / float(steps);
+        float travel = 2.0 * step + step*step;
         vec2 uv;
         float gap;
         if (!depthGap(start + travel * ray, uv, gap))
@@ -196,7 +206,7 @@ vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage, float footp
         if (previous <= 0.0)
             break;
         float hi = travel;
-        for (int j = 0; j < 7; ++j) {
+        for (int j = 0; j < (qualityLevel < .9 ? 6 : 7); ++j) {
             float mid = 0.5 * (previous + hi);
             if (!depthGap(start + mid * ray, uv, gap))
                 return vec4(0.0);
@@ -210,19 +220,25 @@ vec4 traceWater(vec3 center, vec3 view, vec3 normal, float coverage, float footp
         vec2 border = min(uv, 1.0 - uv);
         float fade = smoothstep(0.0, 0.06, min(border.x, border.y)) * (1.0 - smoothstep(960.0, 1680.0, hi));
         fade *= 1.0 - 0.85 * smoothstep(10.0, 44.0, footprint) * smoothstep(0.0, 1450.0, hi);
-        float fresnel = 0.35 + 0.59 * pow(1.0 - facing, 3.0);
+        float fresnel = 0.30 + 0.64 * pow(1.0 - facing, 4.0);
         fade *= 1.0 - smoothstep(6.0, 24.0, abs(gap));
         fade *= smoothstep(0.35, 0.95, 1.0 - textureLod(waterCoverage, uv, 0.0).r);
         vec3 radiance = textureLod(sceneColor, uv, 0.0).rgb;
         // Soften distant reflected detail without dragging blue water over silhouettes.
         vec2 blur = vec2(0.7 + 1.6 * waterParams.x * smoothstep(10.0, 850.0, hi)) /
                     vec2(textureSize(sceneColor, 0));
+        vec3 reflectedWorld;
+        bool hasHit = worldPosition(ivec2(uv * vec2(textureSize(sceneDepth, 0))), reflectedWorld);
         float total = 2.0;
         radiance *= total;
         for (int k = 0; k < 4; k++) {
             vec2 offset = vec2((k & 1) == 0 ? -1.0 : 1.0, k < 2 ? -0.5 : 0.5);
             vec2 sampleUv = uv + offset * blur;
+            vec3 neighboringWorld;
+            bool hasNeighbor = worldPosition(ivec2(sampleUv * vec2(textureSize(sceneDepth, 0))), neighboringWorld);
             float weight = 1.0 - textureLod(waterCoverage, sampleUv, 0.0).r;
+            if (!hasHit || !hasNeighbor) weight = 0.0;
+            else weight *= 1.0 - smoothstep(18.0, 65.0, length(neighboringWorld-reflectedWorld));
             radiance += textureLod(sceneColor, sampleUv, 0.0).rgb * weight;
             total += weight;
         }
@@ -240,6 +256,7 @@ vec4 scene(vec2 uv) {
 }
 
 #include <reconstruction.glsl>
+#include <temporal.glsl>
 #ifdef HD_FSR
 #include <opti_fsr.glsl>
 #endif
@@ -309,7 +326,9 @@ void main() {
     vec4 reflection = vec4(0.0);
     float mist = 0.0;
     bool sky = false;
-    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x > 0.0) {
+    bool canReproject = false;
+    vec3 temporalWorld = vec3(0.0);
+    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x + temporalStrength > 0.0) {
         ivec2 size = textureSize(sceneDepth, 0);
         ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
         vec3 world;
@@ -324,8 +343,12 @@ void main() {
                 // the added energy in linear space until the final blend.
                 bounce *= indirectLight * (0.10 + 0.75 * center.rgb);
             }
-            if (naturalWater + waterReflections > 0.0)
+            if (naturalWater + waterReflections + temporalStrength > 0.0)
                 water = texelFetch(waterCoverage, pixel, 0).r;
+            if (temporalStrength > 0.0 && water < 0.02) {
+                canReproject = true;
+                temporalWorld = world;
+            }
             if (water > 0.01 && view.y < 0.0) {
                 vec2 sampleUv = (vec2(pixel) + 0.5) / vec2(size);
                 world = waterAtOutput(world, sampleUv);
@@ -351,8 +374,12 @@ void main() {
     else if (reconstruction == 3)
         result = optiFsr(center.rgb);
 #endif
+    if (reconstruction == 4)
+        result = neuralUpscale ? superResolution(center.rgb) : recoverLuma(center.rgb);
+    if (canReproject)
+        result = temporalResolve(center.rgb,result,temporalWorld);
     if (sharpness > 0.0)
-        result += (sharpenScene(center.rgb) - center.rgb) * (reconstruction == 1 || reconstruction == 3 ? 0.35 : 1.0);
+        result += (sharpenScene(center.rgb) - center.rgb) * (reconstruction == 1 || reconstruction == 3 || reconstruction == 4 ? 0.35 : 1.0);
     if (clarity > 0.0 || bloom > 0.0) {
         vec3 nearby = textureLod(sceneColor, fUv, 3.0).rgb;
         vec3 wide = textureLod(sceneColor, fUv, 5.0).rgb;

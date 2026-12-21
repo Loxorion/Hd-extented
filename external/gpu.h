@@ -40,7 +40,7 @@ struct Gpu {
         float originX{}, originY{}, scaleX{}, scaleY{};
         UINT rows[80][4]{};
     };
-    Texture older, newer, motion, candidates;
+    Texture older, newer, motion, candidates, reverseMotion;
     UINT w=0, h=0;
     struct Settings { float dx, dy, phase, neural, split, pad[3]; };
 
@@ -96,6 +96,7 @@ struct Gpu {
         newer=texture(w,h,bgra,6);
         candidates=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
+        reverseMotion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
 
     void protect(const MaskPacket& packet, RECT frame, RECT capture) {
@@ -113,7 +114,7 @@ struct Gpu {
     }
 
     void renderPass(ID3D11RenderTargetView* dst, ID3D11PixelShader* shader,
-                    ID3D11ShaderResourceView* vectors, float phase, float neural, bool split) {
+                    ID3D11ShaderResourceView* vectors, float phase, float neural, bool split, bool reverse=false) {
         bool estimate=shader!=output.get();
         Settings config{1.f/w,1.f/h,phase,neural,split?1.f:0.f,{}};
         ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
@@ -121,11 +122,12 @@ struct Gpu {
         ctx->RSSetViewports(1,&vp);
         ctx->OMSetRenderTargets(1,&dst,nullptr);
         ctx->PSSetShader(shader,nullptr,0);
-        ID3D11ShaderResourceView* inputs[]={older.srv.get(),newer.srv.get(),vectors};
-        ctx->PSSetShaderResources(0,3,inputs);
+        ID3D11ShaderResourceView* inputs[]={reverse?newer.srv.get():older.srv.get(),
+            reverse?older.srv.get():newer.srv.get(),vectors,estimate?nullptr:reverseMotion.srv.get()};
+        ctx->PSSetShaderResources(0,4,inputs);
         ctx->Draw(3,0);
-        ID3D11ShaderResourceView* clear[3]{};
-        ctx->PSSetShaderResources(0,3,clear);
+        ID3D11ShaderResourceView* clear[4]{};
+        ctx->PSSetShaderResources(0,4,clear);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
 
@@ -143,6 +145,8 @@ struct Gpu {
         }
         renderPass(candidates.rtv.get(),flow.get(),nullptr,1,0,false);
         renderPass(motion.rtv.get(),refine.get(),candidates.srv.get(),1,0,false);
+        renderPass(candidates.rtv.get(),flow.get(),nullptr,1,0,false,true);
+        renderPass(reverseMotion.rtv.get(),refine.get(),candidates.srv.get(),1,0,false,true);
     }
 
 };

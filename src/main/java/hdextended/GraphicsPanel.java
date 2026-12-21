@@ -241,6 +241,7 @@ final class GraphicsPanel implements AutoCloseable {
 			if (value == HdExtendedConfig.FrameGeneration.OFF) return "Desligado";
 			if (value == HdExtendedConfig.Reconstruction.STANDARD) return "Padrão";
 			if (value == HdExtendedConfig.Reconstruction.NEURAL) return "Neural local";
+			if (value == HdExtendedConfig.Reconstruction.NEURAL_SR) return "Super-resolução neural";
 		}
 		return String.valueOf(value);
 	}

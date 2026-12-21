@@ -59,6 +59,8 @@ public class GraphicsProfilesTest {
 		assertEquals("45", loaded.get("hdextended.volumetricClouds"));
 		assertEquals("45", loaded.get("hdextended.cinematicLighting"));
 		assertEquals("40", loaded.get("hdextended.sunRays"));
+		assertEquals("25", loaded.get("hdextended.temporalAa"));
+		assertEquals("true", loaded.get("hdextended.adaptiveQuality"));
 		assertEquals("80", loaded.get("hdextended.horizonClarity"));
 		assertEquals("18", loaded.get("hdextended.softMist"));
 		assertEquals("28", loaded.get("hdextended.mistStart"));

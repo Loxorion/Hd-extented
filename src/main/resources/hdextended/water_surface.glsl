@@ -57,7 +57,10 @@ vec3 waveSlope(vec2 xz, float distanceToEye, float footprint) {
     vec4 amplitude = 1.0 - smoothstep(vec4(0.65), vec4(3.14), radians);
     vec4 w = cos(phase) * amplitude;
     float fine = 1.0 - smoothstep(1500.0, 5200.0, distanceToEye);
+    float swellPhase = dot(p,vec2(28.0,-17.0)) - 920.0*t;
+    float swellVisibility = 1.0-smoothstep(.65,3.14,footprint*.0251);
     vec2 slope = vec2(0.036, 0.021)*w.x + vec2(-0.013, 0.032)*w.y;
+    slope += vec2(.017,-.010)*cos(swellPhase)*swellVisibility;
     slope += fine * (vec2(0.024, 0.006)*w.z + vec2(0.009, -0.021)*w.w);
     float crest = dot(sin(phase) * amplitude, vec4(0.45, 0.31, 0.15, 0.09));
     return vec3(slope * waterParams.x, crest * waterParams.x);
@@ -171,12 +174,16 @@ vec3 shadeWater(vec3 base, vec2 sampleUv, vec3 point, vec3 view, vec3 normal, fl
 
     float facing = clamp(dot(view, normal), 0.0, 1.0);
     float grazing = pow(1.0 - facing, 4.0);
-    vec3 sky = mix(base, vec3(0.68, 0.85, 1.0) * light, 0.48);
+    vec3 environment = sqrt(clamp(mistColor,0.0,1.0));
+    float available = smoothstep(.025,.15,dot(environment,LUMA));
+    vec3 sky = mix(base, mix(vec3(.68,.85,1.0)*light,
+        environment * min(1.0,light/(.15+dot(environment,LUMA))),available*.7),.48);
     float skylight = clamp(0.27 + 0.5*grazing + 1.8*dot(normal.xz, view.xz) + 0.17*crest, 0.0, 0.90);
     color = mix(color, sky, skylight);
     vec3 sun = sunlight + view;
     float spec = max(0.0, dot(normal, sun * inversesqrt(max(dot(sun, sun), 0.00001))));
-    float glint = pow(min(spec, 1.0), 460.0) * detail;
+    float glint = (0.78*pow(min(spec, 1.0), 460.0) +
+                   0.22*pow(min(spec,1.0),110.0)) * detail;
     color += vec3(1.0, 0.96, 0.86) * light * glint * (0.13 + 0.24*ripple);
 
     // A hole in the water mask can be a swimming actor or a pier. Only

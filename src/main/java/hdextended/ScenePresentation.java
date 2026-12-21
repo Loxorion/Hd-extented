@@ -23,6 +23,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final ExternalController display;
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
+	private final TemporalHistory history = new TemporalHistory();
 	private int originX, originZ;
 	private float time;
 	private static final float[] NO_HORIZON = new float[3];
@@ -122,6 +123,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	private void releaseTarget() {
+		history.destroy();
 		if (framebuffer != 0)
 			glDeleteFramebuffers(framebuffer);
 		if (colorTexture != 0)
@@ -210,7 +212,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.time = time;
 		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
 		boolean material = config.naturalWater() > 0;
-		boolean wantsWater = material || config.waterReflections() > 0;
+		boolean wantsWater = material || config.waterReflections() > 0 || config.temporalAa() > 0;
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
 		bed.begin(material && water.ready());
@@ -241,8 +243,10 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int clouds = hasSceneDepth && hasHorizon ? percent(config.volumetricClouds()) : 0;
 		int cinematic = percent(config.cinematicLighting());
 		int rays = hasSceneDepth && hasHorizon ? percent(config.sunRays()) : 0;
+		int temporal = hasSceneDepth && water.ready() ? percent(config.temporalAa()) : 0;
+		float quality = config.adaptiveQuality() && (long) viewport[2] * viewport[3] >= 6_000_000L ? 0.70f : 1f;
 		boolean lightShafts = rays > 0;
-		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds > 0 || lightShafts;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds + temporal > 0 || lightShafts;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
@@ -295,13 +299,17 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (reflections + material > 0 && (!useDepth || !water.resolve(resolution))) {
+		if (reflections + material + temporal > 0 && (!useDepth || !water.resolve(resolution))) {
+			temporal = 0;
 			material = 0;
 			reflections = 0;
 		}
 		if (!colorEffects && !useDepth && preview == Preview.NORMAL)
 			return false;
 
+		boolean useHistory = useDepth && temporal > 0 &&
+			history.ready(resolution, originX, originZ, cameraPosition);
+		if (temporal == 0 || !useDepth) history.destroy();
 		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
 		glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 		glColorMask(true, true, true, true);
@@ -323,6 +331,13 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 		program.use();
 		program.sharpness.set(sharpness / 100f);
+		program.quality.set(quality);
+		program.neuralUpscale.set(resolution[0] < viewport[2] || resolution[1] < viewport[3]);
+		program.temporalStrength.set(useHistory ? temporal / 100f : 0f);
+		if (useHistory) {
+			program.previousProjection.set(history.projection());
+			program.previousInverse.set(history.inverse());
+		}
 		program.clarity.set(clarity / 100f);
 		program.bloom.set(bloom / 100f);
 		program.preview.set(preview.ordinal());
@@ -339,7 +354,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.weather.set(useDepth ? clouds / 100f : 0f, 0f, cinematic / 100f);
 		program.sunRays.set(useDepth ? rays / 100f : 0f);
 		program.lightShafts.set(useDepth && lightShafts);
-		if (mist + clouds > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
+		if (mist + clouds + material + reflections > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
 		if (material + reflections + mist + clouds > 0 || lightShafts) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
@@ -364,6 +379,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 			targetUnavailable = true;
 			return false;
 		}
+		if (useDepth && temporal > 0)
+			history.capture(framebuffer, targetFramebuffer, format, resolution, originX, originZ,
+				viewProjection, inverseViewProjection, cameraPosition);
 		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
 			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0)
 			| ((long) indirect << 41) | ((long) reflections << 48);
@@ -382,6 +400,13 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	private static class PresentationProgram extends ShaderProgram {
+		private final Uniform1f quality = addUniform1f("qualityLevel");
+		private final UniformBool neuralUpscale = addUniformBool("neuralUpscale");
+		private final Uniform1f temporalStrength = addUniform1f("temporalStrength");
+		private final UniformTexture previousColor = addUniformTexture("previousColor");
+		private final UniformTexture previousDepth = addUniformTexture("previousDepth");
+		private final UniformMat4 previousProjection = addUniformMat4("previousProjection");
+		private final UniformMat4 previousInverse = addUniformMat4("previousInverse");
 		private final UniformTexture bedColor = addUniformTexture("bedColor");
 		private final UniformTexture bedDepth = addUniformTexture("bedDepth");
 		private final UniformBool traceBed = addUniformBool("traceBed");
@@ -427,6 +452,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 			waterCoverage.set(TEXTURE_UNIT_SCENE_WATER);
 			bedColor.set(TEXTURE_UNIT_BED_COLOR);
 			bedDepth.set(TEXTURE_UNIT_BED_DEPTH);
+			previousColor.set(TemporalHistory.COLOR_UNIT);
+			previousDepth.set(TemporalHistory.DEPTH_UNIT);
 		}
 	}
 }
