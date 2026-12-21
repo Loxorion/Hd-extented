@@ -11,6 +11,8 @@ import rs117.hd.utils.ResourcePath;
 import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_PRESENTATION;
 import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_DEPTH;
 import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_WATER;
+import static rs117.hd.HdPlugin.TEXTURE_UNIT_BED_COLOR;
+import static rs117.hd.HdPlugin.TEXTURE_UNIT_BED_DEPTH;
 import static hdextended.HdExtendedConfig.Preview;
 import static org.lwjgl.opengl.GL33C.*;
 
@@ -19,6 +21,11 @@ import static org.lwjgl.opengl.GL33C.*;
 public class ScenePresentation implements ScenePresentationEffect {
 	private final HdExtendedConfig config;
 	private final WaterMask water = new WaterMask();
+	private final WaterBed bed = new WaterBed();
+	private int originX, originZ;
+	private float time;
+	private final float[] sunlight = { 0, -1, 0 };
+	private int lastWaterSettings = -1;
 	private final PresentationProgram program = new PresentationProgram();
 	private int framebuffer;
 	private int colorTexture;
@@ -49,6 +56,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	@Override
 	public void destroyTarget() {
 		water.destroy();
+		bed.destroy();
 		releaseTarget();
 		targetUnavailable = false;
 		depthUnavailable = false;
@@ -137,11 +145,24 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	@Override
-	public void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective) {
+	public void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective,
+		int originX, int originZ, float time, float[] lightDirection) {
+		this.originX = originX;
+		this.originZ = originZ;
+		this.time = time;
+		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
 		Preview mode = config.preview();
-		boolean wantsWater = mode != Preview.OCCLUSION && mode != Preview.INDIRECT && config.waterReflections() > 0;
+		boolean material = mode != Preview.REFLECTIONS && config.naturalWater() > 0;
+		boolean wantsWater = mode != Preview.OCCLUSION && mode != Preview.INDIRECT &&
+			(material || config.waterReflections() > 0);
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
+		bed.begin(material && water.ready());
+	}
+
+	@Override
+	public void captureBeforeWater(int sceneFramebuffer, int format, int[] resolution) {
+		bed.capture(sceneFramebuffer, format, resolution);
 	}
 
 	/** Resolves the scene and draws it to the canvas without touching the interface texture. */
@@ -150,7 +171,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
 		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition) {
 		Preview preview = config.preview();
-		boolean isolate = preview == Preview.OCCLUSION || preview == Preview.INDIRECT || preview == Preview.REFLECTIONS;
+		boolean waterOnly = preview == Preview.WATER_ONLY;
+		boolean isolate = waterOnly || preview == Preview.OCCLUSION || preview == Preview.INDIRECT || preview == Preview.REFLECTIONS;
 		int sharpness = isolate ? 0 : percent(config.extendedSharpness());
 		int clarity = isolate ? 0 : percent(config.clarity());
 		int bloom = isolate ? 0 : percent(config.bloom());
@@ -158,10 +180,17 @@ public class ScenePresentation implements ScenePresentationEffect {
 			? percent(config.extendedContactOcclusion()) : 0;
 		int indirect = hasSceneDepth && (!isolate || preview == Preview.INDIRECT)
 			? percent(config.indirectLight()) : 0;
-		int reflections = hasSceneDepth && water.ready() && (!isolate || preview == Preview.REFLECTIONS)
+		int reflections = hasSceneDepth && water.ready() && (!isolate || waterOnly || preview == Preview.REFLECTIONS)
 			? percent(config.waterReflections()) : 0;
-		boolean needsDepth = contactOcclusion + indirect + reflections > 0;
-		boolean colorEffects = sharpness + clarity + bloom > 0;
+		int material = hasSceneDepth && water.ready() && (!isolate || waterOnly) ? percent(config.naturalWater()) : 0;
+		int waves = percent(config.waves());
+		int foam = percent(config.foam());
+		boolean needsDepth = contactOcclusion + indirect + reflections + material > 0;
+		boolean traceBed = material > 0 && config.traceBed();
+		HdExtendedConfig.Reconstruction method = isolate ? HdExtendedConfig.Reconstruction.STANDARD : config.reconstruction();
+		if (method == HdExtendedConfig.Reconstruction.LANCZOS && resolution[0] >= viewport[2] && resolution[1] >= viewport[3])
+			method = HdExtendedConfig.Reconstruction.STANDARD;
+		boolean colorEffects = sharpness + clarity + bloom > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
 		if (!colorEffects && !needsDepth && (isolate || preview == Preview.NORMAL)) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
@@ -207,9 +236,10 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (reflections > 0 && (!useDepth || !water.resolve(resolution))) {
+		if (reflections + material > 0 && (!useDepth || !water.resolve(resolution))) {
+			material = 0;
 			reflections = 0;
-			if (preview == Preview.REFLECTIONS)
+			if (preview == Preview.REFLECTIONS || waterOnly)
 				return false;
 		}
 		if (!colorEffects && !useDepth && (isolate || preview == Preview.NORMAL))
@@ -242,6 +272,15 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.pixelated.set(filter == GL_NEAREST);
 		program.indirect.set(useDepth ? indirect / 100f : 0f);
 		program.reflections.set(reflections / 100f);
+		program.material.set(material / 100f);
+		program.traceBed.set(traceBed);
+		program.reconstruction.set(method.ordinal());
+		program.hasBed.set(material > 0 && bed.bind());
+		if (material + reflections > 0) {
+			program.waterParams.set(waves / 100f, foam / 100f, time);
+			program.origin.set(originX, originZ);
+			program.sunlight.set(sunlight);
+		}
 		program.contactOcclusion.set(useDepth ? contactOcclusion / 100f : 0f);
 		if (useDepth) {
 			glActiveTexture(TEXTURE_UNIT_SCENE_DEPTH);
@@ -264,9 +303,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
 			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0)
 			| ((long) indirect << 41) | ((long) reflections << 48);
-		if (settings != lastSettings) {
-			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}",
-				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth);
+		int waterSettings = material | (waves << 8) | (foam << 16) | (traceBed ? 1 << 24 : 0) | (method.ordinal() << 25);
+		if (settings != lastSettings || waterSettings != lastWaterSettings) {
+			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}, water={}, waves={}, foam={}, traceBed={}, reconstruction={}",
+				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth, material, waves, foam, traceBed, method);
+			lastWaterSettings = waterSettings;
 			lastSettings = settings;
 		}
 		return true;
@@ -277,6 +318,15 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	private static class PresentationProgram extends ShaderProgram {
+		private final UniformTexture bedColor = addUniformTexture("bedColor");
+		private final UniformTexture bedDepth = addUniformTexture("bedDepth");
+		private final UniformBool traceBed = addUniformBool("traceBed");
+		private final Uniform1i reconstruction = addUniform1i("reconstruction");
+		private final UniformBool hasBed = addUniformBool("hasBed");
+		private final Uniform1f material = addUniform1f("naturalWater");
+		private final Uniform3f waterParams = addUniform3f("waterParams");
+		private final Uniform2f origin = addUniform2f("worldOrigin");
+		private final Uniform3f sunlight = addUniform3f("sunlight");
 		private final UniformTexture sceneColor = addUniformTexture("sceneColor");
 		private final UniformTexture waterCoverage = addUniformTexture("waterCoverage");
 		private final Uniform1f indirect = addUniform1f("indirectLight");
@@ -303,6 +353,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 			sceneColor.set(TEXTURE_UNIT_SCENE_PRESENTATION);
 			sceneDepth.set(TEXTURE_UNIT_SCENE_DEPTH);
 			waterCoverage.set(TEXTURE_UNIT_SCENE_WATER);
+			bedColor.set(TEXTURE_UNIT_BED_COLOR);
+			bedDepth.set(TEXTURE_UNIT_BED_DEPTH);
 		}
 	}
 }

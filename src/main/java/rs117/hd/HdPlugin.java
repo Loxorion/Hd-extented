@@ -184,6 +184,8 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 	public static final int TEXTURE_UNIT_SCENE_PRESENTATION = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_SCENE_DEPTH = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_SCENE_WATER = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
+	public static final int TEXTURE_UNIT_BED_COLOR = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
+	public static final int TEXTURE_UNIT_BED_DEPTH = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 
 	public static int MAX_IMAGE_UNITS;
 	public static int IMAGE_UNIT_COUNT = 0;
@@ -1538,9 +1540,17 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		rboSceneResolveColor = 0;
 	}
 
-	public void prepareSceneEffect() {
+	public int sceneOriginX, sceneOriginZ;
+
+	public void captureBeforeWater() {
 		if (scenePresentationEffect != null)
-			scenePresentationEffect.prepareScene(fboScene, sceneResolution, msaaSamples, !orthographicProjection);
+			scenePresentationEffect.captureBeforeWater(fboScene, sceneColorFormat, sceneResolution);
+	}
+
+	public void prepareSceneEffect(float[] lightDirection) {
+		if (scenePresentationEffect != null)
+			scenePresentationEffect.prepareScene(fboScene, sceneResolution, msaaSamples, !orthographicProjection,
+				sceneOriginX, sceneOriginZ, (float) (elapsedTime % 4096.0), lightDirection);
 	}
 
 	/** Presents the scene, optionally through an add-on, before the interface is drawn. */

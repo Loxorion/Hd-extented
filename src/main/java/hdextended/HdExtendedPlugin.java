@@ -12,7 +12,7 @@ import rs117.hd.api.ScenePresentationHost;
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "GTAO, indirect lighting, water reflections and scene detail for 117 HD",
+	description = "Water, refraction, reflections, indirect lighting and image reconstruction for 117 HD",
 	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr" },
 	enabledByDefault = false
 )

@@ -5,7 +5,11 @@ public interface ScenePresentationEffect {
 	void initialize();
 
 	/** Called with the modern scene draw framebuffer bound, after clearing the sky. */
-	void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective);
+	void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective,
+		int originX, int originZ, float time, float[] lightDirection);
+
+	/** Only invoked for frames containing a water draw. */
+	void captureBeforeWater(int sceneFramebuffer, int colorFormat, int[] resolution);
 	void destroyShader();
 	void destroyTarget();
 

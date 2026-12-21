@@ -17,6 +17,8 @@ public class UBOWaterTypes extends UniformBuffer<GLBuffer> {
 		public final Property duration = addProperty(PropertyType.Float, "duration");
 		public final Property fresnelAmount = addProperty(PropertyType.Float, "fresnelAmount");
 		public final Property surfaceColor = addProperty(PropertyType.FVec3, "surfaceColor");
+		// Occupies the std140 padding after surfaceColor.
+		public final Property naturalWater = addProperty(PropertyType.Int, "naturalWater");
 		public final Property foamColor = addProperty(PropertyType.FVec3, "foamColor");
 		public final Property depthColor = addProperty(PropertyType.FVec3, "depthColor");
 		public final Property normalMap = addProperty(PropertyType.Int, "normalMap");

@@ -171,6 +171,8 @@ public class ZoneRenderer implements Renderer {
 
 	public final RenderState renderState = new RenderState();
 	public final CommandBuffer sceneCmd = new CommandBuffer("Scene");
+	private boolean queuedWaterCapture;
+	private final Runnable captureBeforeWater = () -> plugin.captureBeforeWater();
 	public final CommandBuffer gapFillerCmd = new CommandBuffer("GapFiller");
 	public final CommandBuffer directionalCmd = new CommandBuffer("Directional");
 	public final CommandBuffer terrainShadowCmd = new CommandBuffer("TerrainShadow");
@@ -672,7 +674,9 @@ public class ZoneRenderer implements Renderer {
 
 			plugin.uboGlobal.voidShader.set(environmentManager.getTargetEnvironment().voidShader ? 1 : 0);
 
-			plugin.uboGlobal.sceneBase.set(scene.getBaseX() * LOCAL_TILE_SIZE, scene.getBaseY() * LOCAL_TILE_SIZE);
+			plugin.sceneOriginX = scene.getBaseX() * LOCAL_TILE_SIZE;
+			plugin.sceneOriginZ = scene.getBaseY() * LOCAL_TILE_SIZE;
+			plugin.uboGlobal.sceneBase.set(plugin.sceneOriginX, plugin.sceneOriginZ);
 			plugin.uboGlobal.lightDir.set(directionalCamera.getForwardDirection());
 		}
 
@@ -749,6 +753,7 @@ public class ZoneRenderer implements Renderer {
 		if (SUPPORTS_INDIRECT_DRAW)
 			indirectDrawCmdsStaging.clear();
 		sceneCmd.reset();
+		queuedWaterCapture = false;
 		directionalCmd.reset();
 		terrainShadowCmd.reset();
 		gapFillerCmd.reset();
@@ -982,7 +987,7 @@ public class ZoneRenderer implements Renderer {
 		renderState.apply();
 
 		skyRenderer.clear(shouldRenderVanillaSkybox);
-		plugin.prepareSceneEffect();
+		plugin.prepareSceneEffect(directionalCamera.getForwardDirection());
 
 		frameTimer.begin(Timer.RENDER_SCENE_AND_SKY);
 
@@ -1156,6 +1161,10 @@ public class ZoneRenderer implements Renderer {
 
 			final boolean renderWater = z.inSceneFrustum && ctx.minLevel == 0 && level == 0 && z.hasWater;
 			if (renderWater) {
+				if (!queuedWaterCapture) {
+					sceneCmd.CaptureScene(captureBeforeWater);
+					queuedWaterCapture = true;
+				}
 				sceneCmd.SetShader(waterProgram);
 				z.renderOpaqueLevel(sceneCmd, Zone.LEVEL_WATER_SURFACE);
 				sceneCmd.SetShader(sceneProgram);

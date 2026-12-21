@@ -3,6 +3,7 @@ package hdextended;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
 
@@ -14,7 +15,8 @@ public interface HdExtendedConfig extends Config {
 		DIFFERENCE("Diferença"),
 		OCCLUSION("GTAO"),
 		INDIRECT("Luz indireta"),
-		REFLECTIONS("Reflexos");
+		REFLECTIONS("Reflexos"),
+		WATER_ONLY("Água");
 
 		private final String label;
 
@@ -31,7 +33,7 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(
 		keyName = "preview",
 		name = "Visualização",
-		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. GTAO, Luz indireta e Reflexos isolam cada efeito.",
+		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. GTAO, Luz indireta, Reflexos e Água isolam cada efeito.",
 		position = 0
 	)
 	default Preview preview() {
@@ -98,11 +100,51 @@ public interface HdExtendedConfig extends Config {
 		return 35;
 	}
 
+	enum Reconstruction {
+		STANDARD("Padrão"), NEURAL("Neural local"), LANCZOS("Lanczos 2");
+
+		private final String label;
+		Reconstruction(String label) { this.label = label; }
+
+		@Override
+		public String toString() { return label; }
+	}
+
+	@ConfigItem(keyName = "reconstruction", name = "Reconstrução", position = 6,
+		description = "Neural local recupera detalhes de luminância. Lanczos 2 amplia a cena quando a resolução do 117 HD está abaixo de 100%. Sem DLSS, MFG ou OptiScaler.")
+	default Reconstruction reconstruction() { return Reconstruction.STANDARD; }
+
+	@ConfigSection(name = "Água", description = "Material, ondas e reflexos em perspectiva", position = 7)
+	String WATER = "water";
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "naturalWater", name = "Água natural", section = WATER, position = 0,
+		description = "Controla a absorção de luz, a refração do fundo e os detalhes da superfície. Zero restaura o material do 117 HD.")
+	default int naturalWater() { return 75; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "waves", name = "Ondas", section = WATER, position = 1,
+		description = "Controla a inclinação das ondas que distorcem os reflexos e o fundo.")
+	default int waves() { return 45; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "foam", name = "Espuma", section = WATER, position = 2,
+		description = "Espuma fina em águas rasas e perto das margens. Depende de Água natural.")
+	default int foam() { return 40; }
+
+	@ConfigItem(keyName = "traceBed", name = "Traçar refração", section = WATER, position = 3,
+		description = "Segue o raio refratado até o leito visível. Melhora desníveis em águas rasas. Usa mais GPU e requer Água natural.")
+	default boolean traceBed() { return false; }
+
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)
 	@ConfigItem(
 		keyName = "waterReflections",
-		name = "Reflexos na água",
+		section = WATER,
+		name = "Reflexos SSR",
 		description = "SSR reflete objetos visíveis na água do 117 HD. Requer o renderizador moderno em perspectiva.",
 		position = 6
 	)

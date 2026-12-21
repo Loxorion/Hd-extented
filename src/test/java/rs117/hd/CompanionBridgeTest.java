@@ -28,11 +28,26 @@ public class CompanionBridgeTest {
 			.filter(java.util.Objects::nonNull)
 			.map(ConfigItem::keyName)
 			.collect(java.util.stream.Collectors.toSet());
-		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections"), keys);
+		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections", "naturalWater", "waves", "foam", "traceBed", "reconstruction"), keys);
 		HdExtendedConfig defaults = new HdExtendedConfig() {};
 		Assert.assertEquals(HdExtendedConfig.Preview.NORMAL, defaults.preview());
+		Assert.assertFalse(defaults.traceBed());
+		Assert.assertEquals(HdExtendedConfig.Reconstruction.STANDARD, defaults.reconstruction());
 		Assert.assertTrue(defaults.clarity() > 0);
 		Assert.assertTrue(defaults.bloom() > 0);
+	}
+
+	@Test
+	public void coverageExcludesSpecialLiquidsAndIce() {
+		var type = new rs117.hd.scene.water_types.WaterType();
+		for (String name : new String[] { "ICE", "ICE_FLAT", "BLOOD", "BLACK_TAR_FLAT", "POISON_WASTE", "TRANSPARENT" }) {
+			type.name = name;
+			Assert.assertFalse(name, type.isNaturalWater());
+		}
+		for (String name : new String[] { "WATER", "WATER_ICY", "CAVE_WATER", "SWAMP_WATER_FLAT" }) {
+			type.name = name;
+			Assert.assertTrue(name, type.isNaturalWater());
+		}
 	}
 
 	@Test

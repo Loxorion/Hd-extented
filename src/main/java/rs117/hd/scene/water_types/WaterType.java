@@ -81,6 +81,12 @@ public class WaterType {
 		return name;
 	}
 
+	// 117 HD also draws ice, tar, blood and other special surfaces in the water pass.
+	public boolean isNaturalWater() {
+		return name != null && (name.equals("WATER") || name.startsWith("WATER_") ||
+			name.endsWith("_WATER") || name.contains("_WATER_"));
+	}
+
 	public void fillStruct(UBOWaterTypes.WaterTypeStruct struct) {
 		struct.isFlat.set(flat ? 1 : 0);
 		struct.specularStrength.set(specularStrength);
@@ -91,6 +97,7 @@ public class WaterType {
 		struct.duration.set(duration);
 		struct.fresnelAmount.set(fresnelAmount);
 		struct.surfaceColor.set(linearToSrgb(surfaceColor));
+		struct.naturalWater.set(isNaturalWater() ? 1 : 0);
 		struct.foamColor.set(linearToSrgb(foamColor));
 		struct.depthColor.set(linearToSrgb(depthColor));
 		struct.normalMap.set(Material.getTextureLayer(normalMap));

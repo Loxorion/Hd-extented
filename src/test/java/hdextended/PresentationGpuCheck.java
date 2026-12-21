@@ -24,7 +24,14 @@ public final class PresentationGpuCheck {
 	private static final float[] PROJECTION = Mat4.perspectiveInfiniteReverseZ(1.5f, 1, 50);
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
-		int sharp, ao, clarity, bloom, gi, ssr;
+		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
+		boolean trace;
+		public boolean traceBed() { return trace; }
+		Reconstruction method = Reconstruction.STANDARD;
+		public Reconstruction reconstruction() { return method; }
+		public int naturalWater() { return water; }
+		public int waves() { return waves; }
+		public int foam() { return foam; }
 		public int indirectLight() { return gi; }
 		public int waterReflections() { return ssr; }
 		Preview preview = Preview.NORMAL;
@@ -95,6 +102,32 @@ public final class PresentationGpuCheck {
 		return pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_LINEAR, depth, INVERSE, PROJECTION, new float[3]);
 	}
 
+	private void checkReconstruction(ByteBuffer input) throws Exception {
+		settings.method = HdExtendedConfig.Reconstruction.NEURAL;
+		measure("neural", input, false);
+		settings.method = HdExtendedConfig.Reconstruction.LANCZOS;
+		assertFalse(draw(false)); // 1:1 bypass
+		int[] larger = { 0, 0, W + 80, H + 40 };
+		assertTrue(pass.draw(scene, GL_RGBA8, SIZE, larger, output, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3]));
+		ByteBuffer scaled = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
+		settings.method = HdExtendedConfig.Reconstruction.STANDARD;
+		// Resolve before resizing to compare with the standard linear filter.
+		int original = target(0, false);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, scene);
+		glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, original);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output);
+		glBlitFramebuffer(0, 0, W, H, 0, 0, larger[2], larger[3], GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, output);
+		ByteBuffer linear = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, linear);
+		if (requireEffect)
+			assertNotEquals(scaled, linear);
+		glDeleteFramebuffers(original);
+		assertEquals(GL_NO_ERROR, glGetError());
+	}
+
 	private boolean requireEffect;
 
 	private void check(BufferedImage image) throws Exception {
@@ -130,6 +163,7 @@ public final class PresentationGpuCheck {
 		pass.initialize();
 		try {
 			assertFalse(draw(true));
+			checkReconstruction(input);
 			settings.sharp = 20;
 			measure("sharp20", input, false);
 			settings.sharp = 100;
@@ -198,6 +232,7 @@ public final class PresentationGpuCheck {
 			assertEquals(full, nearest);
 			checkLighting();
 			checkWater();
+			checkMaterial();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -246,7 +281,7 @@ public final class PresentationGpuCheck {
 		settings.ssr = 100;
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);
 		int samples = glGetInteger(GL_SAMPLES);
-		pass.prepareScene(scene, SIZE, samples, true);
+		pass.prepareScene(scene, SIZE, samples, true, 0, 0, 0, new float[]{ 0, -1, 0 });
 		assertEquals(GL_COLOR_ATTACHMENT1, glGetInteger(GL_DRAW_BUFFER1));
 		glClearBufferfv(GL_COLOR, 0, new float[]{ 0.9f, 0.1f, 0.1f, 1 });
 		glClearDepth(0.5 + 50.0 / 850);
@@ -282,10 +317,88 @@ public final class PresentationGpuCheck {
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);
 		assertEquals(GL_COLOR_ATTACHMENT0, glGetInteger(GL_READ_BUFFER));
 		settings.ssr = settings.gi = settings.ao = 0;
-		pass.prepareScene(scene, SIZE, samples, true);
+		pass.prepareScene(scene, SIZE, samples, true, 0, 0, 0, new float[]{ 0, -1, 0 });
 		assertEquals(GL_NONE, glGetInteger(GL_DRAW_BUFFER1));
 		assertFalse(draw(true));
 		assertEquals(GL_NO_ERROR, glGetError());
+	}
+
+	// Sloped shore with two known bottom depths and a row of posts.
+	private void drawPool(float time) {
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 3200 * 128, 3200 * 128, time,
+			new float[]{ 0.6f, -0.6f, 0.53f });
+		glClearDepth(0.5 + 50.0 / 1024);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR, 0, new float[]{ 0.43f, 0.53f, 0.50f, 1 });
+		glEnable(GL_SCISSOR_TEST);
+		for (int x = 0; x < W; x += 48) {
+			glScissor(x, 0, 13, H);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ 0.21f, 0.24f, 0.20f, 1 });
+		}
+		for (int y = 0; y < H / 2 - 80; ++y) {
+			double z = 160.0 * H / (H * 0.5 - y - 0.5);
+			for (int side = 0; side < 2; ++side) {
+				glScissor(side * W / 2, y, W / 2, 1);
+				double dz = side == 0 ? 8.0 : 140.0 - 0.38 * y;
+				glClearDepth(0.5 + 50.0 / (z * (160.0 + dz) / 160.0));
+				glClear(GL_DEPTH_BUFFER_BIT);
+			}
+		}
+		glDisable(GL_SCISSOR_TEST);
+		var commands = new rs117.hd.utils.CommandBuffer("Water bed");
+		commands.CaptureScene(() -> pass.captureBeforeWater(scene, GL_RGBA8, SIZE));
+		commands.execute(new rs117.hd.utils.RenderState());
+		assertEquals(scene, glGetInteger(GL_READ_FRAMEBUFFER_BINDING));
+		assertEquals(scene, glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
+		glEnable(GL_SCISSOR_TEST);
+		for (int y = 0; y < H / 2 - 80; ++y) {
+			glScissor(48, y, W - 96, 1);
+			double z = 160.0 * H / (H * 0.5 - y - 0.5);
+			glClearDepth(0.5 + 50.0 / z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ 0.28f, 0.57f, 0.69f, 1 });
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
+		}
+		glDisable(GL_SCISSOR_TEST);
+	}
+
+	private void checkMaterial() throws Exception {
+		settings.water = 100;
+		settings.waves = 55;
+		drawPool(0);
+		ByteBuffer base = original();
+		ByteBuffer still = measure("water-no-ssr", base, true);
+		int shallow = 0, deep = 0;
+		for (int x = 96; x < W / 2 - 96; ++x) {
+			int k = (W * 90 + x) * 4;
+			shallow += still.get(k) & 255;
+			deep += still.get(k + W * 2) & 255;
+		}
+		assertTrue("red absorption with depth", shallow > deep + 8 * (W / 2 - 192));
+		settings.foam = 100;
+		ByteBuffer foam = measure("water-foam", still, true);
+		assertEquals(rgb(still, 0), rgb(foam, 0));
+		drawPool(1.2f);
+		ByteBuffer moved = measure("water-moving", foam, true);
+		assertNotEquals(foam, moved);
+		for (int i = 0; i < W * H; i++) {
+			if (i / W >= H / 2 - 80 || i % W < 48 || i % W >= W - 48)
+				assertEquals(rgb(base, i * 4), rgb(moved, i * 4));
+		}
+		settings.trace = true;
+		ByteBuffer traced = measure("water-traced", moved, true);
+		assertNotEquals(traced, moved);
+		settings.preview = HdExtendedConfig.Preview.WATER_ONLY;
+		ByteBuffer isolated = measure("water-only", base, true);
+		assertEquals(0, rgb(isolated, 0));
+		assertEquals(rgb(traced, W * 4), rgb(moved, W * 4));
+		assertTrue(rgb(isolated, (W * 80 + 230) * 4) != 0);
+		settings.preview = HdExtendedConfig.Preview.NORMAL;
+		settings.ssr = 100;
+		measure("water-reflected", base, true);
+		settings.ssr = settings.water = 0;
+		assertFalse(draw(true));
 	}
 
 	private static int rgb(ByteBuffer buffer, int k) {

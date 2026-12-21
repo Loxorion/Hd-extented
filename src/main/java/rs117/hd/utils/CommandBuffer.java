@@ -44,6 +44,7 @@ public class CommandBuffer {
 	private static final int GL_FENCE_SYNC = 16;
 
 	private static final int GL_EXECUTE_SUB_COMMAND_BUFFER = 17;
+	private static final int GL_SCENE_CAPTURE = 18;
 
 	private static final long INT_MASK = 0xFFFF_FFFFL;
 	private static final int DRAW_MODE_MASK = 0xF;
@@ -129,6 +130,12 @@ public class CommandBuffer {
 	public void PopTimer(Timer timer) {
 		ensureCapacity(1);
 		cmd[writeHead++] = GL_TIMER & 0xFF | (long) timer.ordinal() << 9;
+	}
+
+	/** A read-only framebuffer snapshot between draw calls. Must restore the GL bindings. */
+	public void CaptureScene(Runnable capture) {
+		ensureCapacity(1);
+		cmd[writeHead++] = GL_SCENE_CAPTURE | (long) writeObject(capture) << 8;
 	}
 
 	public void ExecuteSubCommandBuffer(CommandBuffer subCommandBuffer) {
@@ -463,6 +470,9 @@ public class CommandBuffer {
 						glMultiDrawArraysIndirect(mode, offset, drawCount, 0);
 						break;
 					}
+					case GL_SCENE_CAPTURE:
+						((Runnable) objects[(int) (data >> 8)]).run();
+						break;
 					case GL_EXECUTE_SUB_COMMAND_BUFFER: {
 						final CommandBuffer subCmd = (CommandBuffer) objects[(int) (data >> 8)];
 						var callStack = CALL_STACK.get();

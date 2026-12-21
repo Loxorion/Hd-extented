@@ -622,7 +622,8 @@ void main() {
     #if !LEGACY_RENDERER
         // Extra R8 attachment only when requested. Opaque geometry clears
         // coverage, translucent foreground objects attenuate it.
-        waterCoverage = isWater ? vec4(1) : vec4(0, 0, 0, outputColor.a);
+        waterCoverage = isWater && waterType.naturalWater != 0
+            ? vec4(1) : vec4(0, 0, 0, outputColor.a);
     #endif
     FragColor = outputColor;
 }

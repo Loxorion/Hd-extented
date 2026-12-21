@@ -12,6 +12,7 @@ struct WaterType {
     float duration;
     float fresnelAmount;
     vec3 surfaceColor;
+    int naturalWater;
     vec3 foamColor;
     vec3 depthColor;
     int normalMap;
