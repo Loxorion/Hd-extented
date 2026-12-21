@@ -28,6 +28,7 @@ package rs117.hd;
 
 import com.google.gson.Gson;
 import com.google.inject.Binder;
+import com.google.inject.Module;
 import com.google.inject.Provider;
 import com.google.inject.Provides;
 import java.awt.Canvas;
@@ -75,6 +76,8 @@ import org.lwjgl.Version;
 import org.lwjgl.opengl.*;
 import org.lwjgl.system.Callback;
 import org.lwjgl.system.Configuration;
+import rs117.hd.api.ScenePresentationEffect;
+import rs117.hd.api.ScenePresentationHost;
 import rs117.hd.config.ColorFilter;
 import rs117.hd.config.DefaultBoolean;
 import rs117.hd.config.DefaultSkyColor;
@@ -157,7 +160,7 @@ import static rs117.hd.utils.buffer.GLBuffer.STORAGE_WRITE;
 	tags = { "hd", "high", "detail", "graphics", "shaders", "textures", "gpu", "shadows", "lights" },
 	conflicts = "GPU"
 )
-public class HdPlugin extends Plugin {
+public class HdPlugin extends Plugin implements ScenePresentationHost {
 	public static final ResourcePath PLUGIN_DIR = Props
 		.getFolder("rlhd.plugin-dir", () -> path(RuneLite.RUNELITE_DIR, "117hd"));
 
@@ -178,6 +181,8 @@ public class HdPlugin extends Plugin {
 	public static final int TEXTURE_UNIT_TILE_HEIGHT_MAP = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_TILED_LIGHTING_MAP = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_NEBULA_MAP = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
+	public static final int TEXTURE_UNIT_SCENE_PRESENTATION = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
+	public static final int TEXTURE_UNIT_SCENE_DEPTH = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 
 	public static int MAX_IMAGE_UNITS;
 	public static int IMAGE_UNIT_COUNT = 0;
@@ -309,6 +314,7 @@ public class HdPlugin extends Plugin {
 
 	@Inject
 	private UIShaderProgram uiProgram;
+	private ScenePresentationEffect scenePresentationEffect;
 
 	@Inject
 	private SceneManager sceneManager;
@@ -393,6 +399,7 @@ public class HdPlugin extends Plugin {
 	public int fboScene;
 	private int rboSceneColor;
 	private int rboSceneDepth;
+	private int sceneColorFormat;
 	public int fboSceneResolve;
 	private int rboSceneResolveColor;
 
@@ -525,6 +532,39 @@ public class HdPlugin extends Plugin {
 	@Provides
 	HdPluginConfig provideConfig(ConfigManager configManager) {
 		return configManager.getConfig(HdPluginConfig.class);
+	}
+
+	@Override
+	protected Module getPublicModule() {
+		return binder -> binder.bind(ScenePresentationHost.class).toProvider(() -> this);
+	}
+
+	@Override
+	public void registerScenePresentationEffect(ScenePresentationEffect effect) {
+		clientThread.invoke(() -> {
+			if (scenePresentationEffect == effect)
+				return;
+			if (scenePresentationEffect != null && lwjglInitialized) {
+				scenePresentationEffect.destroyTarget();
+				scenePresentationEffect.destroyShader();
+			}
+			scenePresentationEffect = effect;
+			if (lwjglInitialized && scenePresentationEffect != null)
+				scenePresentationEffect.initialize();
+		});
+	}
+
+	@Override
+	public void unregisterScenePresentationEffect(ScenePresentationEffect effect) {
+		clientThread.invoke(() -> {
+			if (scenePresentationEffect != effect)
+				return;
+			if (lwjglInitialized) {
+				effect.destroyTarget();
+				effect.destroyShader();
+			}
+			scenePresentationEffect = null;
+		});
 	}
 
 	@Override
@@ -1058,6 +1098,8 @@ public class HdPlugin extends Plugin {
 
 		renderer.initializeShaders(includes);
 		uiProgram.compile(includes);
+		if (scenePresentationEffect != null)
+			scenePresentationEffect.initialize();
 
 		if (configDynamicLights != DynamicLights.NONE && configTiledLighting) {
 			if (!AMD_GPU && configTiledLightingImageLoadStore &&
@@ -1119,6 +1161,8 @@ public class HdPlugin extends Plugin {
 	private void destroyShaders() {
 		renderer.destroyShaders();
 		uiProgram.destroy();
+		if (scenePresentationEffect != null)
+			scenePresentationEffect.destroyShader();
 
 		tiledLightingImageStoreProgram.destroy();
 		for (var program : tiledLightingShaderPrograms)
@@ -1437,6 +1481,7 @@ public class HdPlugin extends Plugin {
 
 		if (format == 0)
 			throw new RuntimeException("No supported " + (sRGB ? "sRGB" : "linear") + " formats");
+		sceneColorFormat = format;
 
 		// Found a usable format. Bind the RBO to the scene FBO
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rboSceneColor);
@@ -1467,6 +1512,9 @@ public class HdPlugin extends Plugin {
 
 	private void destroySceneFbo() {
 		sceneViewport = null;
+		sceneColorFormat = 0;
+		if (scenePresentationEffect != null)
+			scenePresentationEffect.destroyTarget();
 
 		if (fboScene != 0)
 			glDeleteFramebuffers(fboScene);
@@ -1487,6 +1535,35 @@ public class HdPlugin extends Plugin {
 		if (rboSceneResolveColor != 0)
 			glDeleteRenderbuffers(rboSceneResolveColor);
 		rboSceneResolveColor = 0;
+	}
+
+	/** Presents the scene, optionally through an add-on, before the interface is drawn. */
+	public void presentScene(boolean clearOutsideViewport) {
+		int targetFramebuffer = awtContext.getFramebuffer(false);
+		if (clearOutsideViewport) {
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
+			glClearColor(0, 0, 0, 1);
+			glClear(GL_COLOR_BUFFER_BIT);
+		}
+
+		int filter = config.sceneScalingMode().glFilter;
+		if (scenePresentationEffect != null && scenePresentationEffect.draw(
+			fboScene, sceneColorFormat, sceneResolution, sceneViewport, targetFramebuffer, vaoTri,
+			filter, renderer instanceof ZoneRenderer && !orthographicProjection, invViewProjMatrix, cameraPosition))
+			return;
+
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, fboScene);
+		if (fboSceneResolve != 0) {
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fboSceneResolve);
+			glBlitFramebuffer(0, 0, sceneResolution[0], sceneResolution[1],
+				0, 0, sceneResolution[0], sceneResolution[1], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, fboSceneResolve);
+		}
+
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
+		glBlitFramebuffer(0, 0, sceneResolution[0], sceneResolution[1],
+			sceneViewport[0], sceneViewport[1], sceneViewport[0] + sceneViewport[2], sceneViewport[1] + sceneViewport[3],
+			GL_COLOR_BUFFER_BIT, filter);
 	}
 
 	private void initializeShadowMapFbo() {

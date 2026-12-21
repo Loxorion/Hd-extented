@@ -13,8 +13,9 @@ repositories {
 	mavenCentral()
 }
 
-def runeLiteVersion = '1.13.+'
-def pluginMainClass = 'rs117.hd.HdPluginTest'
+def runeLiteVersion = providers.gradleProperty('runeLiteVersion').getOrElse('1.13.10')
+def pluginMainClass = 'hdextended.HdPluginTest'
+def developmentHome = layout.buildDirectory.dir('dev-home').get().asFile
 
 dependencies {
 	compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
@@ -34,7 +35,7 @@ dependencies {
 def props = new Properties()
 file('runelite-plugin.properties').withInputStream { props.load(it) }
 
-group = 'rs117.hd'
+group = 'hdextended'
 version = props.getProperty('version')
 
 tasks.withType(JavaCompile).configureEach {
@@ -42,12 +43,108 @@ tasks.withType(JavaCompile).configureEach {
 	options.release.set(11)
 }
 
+tasks.register('importNormalPlugins') {
+	group = 'application'
+	description = 'Seeds the isolated test profile with installed plugins from normal RuneLite.'
+	doLast {
+		File marker = new File(developmentHome, '.plugin-profile-imported')
+		if (marker.isFile()) {
+			logger.lifecycle('The isolated plugin profile has already been imported.')
+			return
+		}
+
+		File normalRuneLite = new File(System.getProperty('user.home'), '.runelite')
+		File normalProfiles = new File(normalRuneLite, 'profiles2')
+		def profiles = new groovy.json.JsonSlurper().parse(new File(normalProfiles, 'profiles.json')).profiles
+		def active = profiles.find { it.active }
+		if (active == null) {
+			throw new GradleException('No active normal RuneLite profile was found.')
+		}
+		File source = new File(normalProfiles, "${active.name}-${active.id}.properties")
+		if (!source.canonicalFile.toPath().startsWith(normalProfiles.canonicalFile.toPath())) {
+			throw new GradleException('The active profile points outside the RuneLite profile directory.')
+		}
+		Properties normal = new Properties()
+		source.withInputStream { normal.load(it) }
+		String installed = normal.getProperty('runelite.externalPlugins', '')
+		Properties imported = new Properties()
+		// Import plugin selection and enabled states, plus the normal 117 HD settings.
+		// Authentication, account data and other plugin configuration stay in their source profile.
+		for (String key : normal.stringPropertyNames()) {
+			String value = normal.getProperty(key)
+			if (key.startsWith('hd.') || (key.startsWith('runelite.') && value in ['true', 'false'])) {
+				imported.setProperty(key, value)
+			}
+		}
+		imported.setProperty('runelite.externalPlugins', installed)
+		imported.setProperty('runelite.hdplugin', 'true')
+		imported.setProperty('runelite.gpuplugin', 'false')
+		imported.setProperty('runelite.hdextended', 'true')
+
+		File targetRuneLite = new File(developmentHome, '.runelite')
+		File targetProfiles = new File(targetRuneLite, 'profiles2')
+		targetProfiles.mkdirs()
+		def profileName = 'HD Extended 0.2'
+		long profileId = 202612210002L
+		File target = new File(targetProfiles, "${profileName}-${profileId}.properties")
+		if (new File(targetProfiles, 'profiles.json').exists()) {
+			throw new GradleException('The isolated profile already exists. Import was stopped to preserve its settings.')
+		}
+		target.withOutputStream { imported.store(it, 'HD Extended test profile') }
+		new File(targetProfiles, 'profiles.json').setText(groovy.json.JsonOutput.toJson([
+			profiles: [
+				[id: -1, name: '$rsprofile', sync: false, active: false, rev: -1, defaultForRsProfiles: []],
+				[id: profileId, name: profileName, sync: false, active: true, rev: -1, defaultForRsProfiles: []]
+			]
+		]), 'UTF-8')
+
+		copy {
+			from new File(normalRuneLite, 'plugins')
+			into new File(targetRuneLite, 'plugins')
+			include '*.jar'
+		}
+		int pluginCount = installed.split(',').count { !it.isBlank() }
+		marker.setText("Imported ${pluginCount} Plugin Hub entries.\n", 'UTF-8')
+		logger.lifecycle("Imported ${pluginCount} installed Plugin Hub entries and the normal 117 HD settings.")
+	}
+}
+
 tasks.register('run', JavaExec) {
+	dependsOn 'importNormalPlugins'
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = pluginMainClass
 
-	jvmArgs "-ea", "-Xmx768M", "--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED"
+	doFirst { developmentHome.mkdirs() }
+	jvmArgs "-ea", "-Xmx768M", "-Duser.home=${developmentHome.absolutePath}", "--add-opens=java.desktop/com.apple.eawt=ALL-UNNAMED"
+	if (providers.gradleProperty('existingJagexSession').getOrElse('false').toBoolean()) {
+		def credentials = new File(System.getProperty('user.home'), '.runelite/credentials.properties')
+		def isolatedRuneLiteDir = developmentHome.toPath().resolve('.runelite').toAbsolutePath().normalize()
+		def credentialsPath = credentials.toPath().toAbsolutePath().normalize()
+		def relativeCredentialsPath = isolatedRuneLiteDir.relativize(credentialsPath)
+		doFirst {
+			if (!credentials.isFile()) {
+				throw new GradleException('The existing RuneLite credentials file was not found.')
+			}
+		}
+		// RuneLite resolves this property relative to its own .runelite directory.
+		// The client reads its existing file in place; the development profile remains isolated.
+		jvmArgs "-Drunelite.credentials.path=${relativeCredentialsPath}"
+	}
 	args "--developer-mode", "--debug", "--disable-telemetry"
+}
+
+tasks.named('jar') {
+	exclude 'rs117/**'
+	from('LICENSE', 'runelite-plugin.properties', 'icon.png')
+}
+
+tasks.register('bridgeJar', Jar) {
+	group = BasePlugin.BUILD_GROUP
+	description = 'Packages the 117 HD renderer and its presentation extension interface.'
+	archiveFileName.set("117hd-bridge-${project.version}.jar")
+	from(sourceSets.main.output) { include 'rs117/hd/**' }
+	from('LICENSE')
+	from('runelite-117hd-bridge.properties') { rename { 'runelite-plugin.properties' } }
 }
 
 tasks.register('shadowJar', Jar) {
@@ -59,6 +156,7 @@ tasks.register('shadowJar', Jar) {
 	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 	from sourceSets.main.output
 	from sourceSets.test.output
+	from('LICENSE', 'runelite-plugin.properties', 'icon.png')
 	from {
 		configurations.testRuntimeClasspath.collect { file ->
 			file.isDirectory() ? file : zipTree(file)

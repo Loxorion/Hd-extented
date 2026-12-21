@@ -1,0 +1,233 @@
+package hdextended;
+
+import java.io.IOException;
+import lombok.extern.slf4j.Slf4j;
+import rs117.hd.api.ScenePresentationEffect;
+import rs117.hd.opengl.shader.ShaderException;
+import rs117.hd.opengl.shader.ShaderIncludes;
+import rs117.hd.opengl.shader.ShaderProgram;
+import rs117.hd.utils.ResourcePath;
+
+import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_PRESENTATION;
+import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_DEPTH;
+import static org.lwjgl.opengl.GL33C.*;
+
+/** Owns the GPU-resident, single-sample scene image used before UI composition. */
+@Slf4j
+public class ScenePresentation implements ScenePresentationEffect {
+	private final HdExtendedConfig config;
+	private final PresentationProgram program = new PresentationProgram();
+	private int framebuffer;
+	private int colorTexture;
+	private int depthTexture;
+	private boolean targetUnavailable;
+	private boolean depthUnavailable;
+
+	public ScenePresentation(HdExtendedConfig config) {
+		this.config = config;
+	}
+
+	@Override
+	public void initialize() {
+		try {
+			program.compile(new ShaderIncludes().addIncludePath(ResourcePath.path(ScenePresentation.class)));
+		} catch (ShaderException | IOException ex) {
+			log.warn("HD Extended scene effects unavailable. Using standard scene presentation.", ex);
+		}
+	}
+
+	@Override
+	public void destroyShader() {
+		program.destroy();
+	}
+
+	@Override
+	public void destroyTarget() {
+		releaseTarget();
+		targetUnavailable = false;
+		depthUnavailable = false;
+	}
+
+	private void releaseTarget() {
+		if (framebuffer != 0)
+			glDeleteFramebuffers(framebuffer);
+		if (colorTexture != 0)
+			glDeleteTextures(colorTexture);
+		if (depthTexture != 0)
+			glDeleteTextures(depthTexture);
+		framebuffer = 0;
+		colorTexture = 0;
+		depthTexture = 0;
+	}
+
+	private boolean ensureTarget(int format, int[] resolution) {
+		if (targetUnavailable)
+			return false;
+		if (framebuffer != 0)
+			return true;
+
+		colorTexture = glGenTextures();
+		glActiveTexture(TEXTURE_UNIT_SCENE_PRESENTATION);
+		glBindTexture(GL_TEXTURE_2D, colorTexture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexImage2D(GL_TEXTURE_2D, 0, format, resolution[0], resolution[1],
+			0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
+
+		framebuffer = glGenFramebuffers();
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTexture, 0);
+		int status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+		int error = glGetError();
+		if (status != GL_FRAMEBUFFER_COMPLETE || error != GL_NO_ERROR) {
+			log.warn("HD Extended scene target unavailable (framebuffer {}, OpenGL error {}). Using standard scene presentation.", status, error);
+			releaseTarget();
+			targetUnavailable = true;
+			return false;
+		}
+		return true;
+	}
+
+	/** The modern renderer uses a 32-bit floating-point depth buffer. Resolve it only when needed. */
+	private boolean ensureDepth(int[] resolution) {
+		if (depthUnavailable)
+			return false;
+		if (depthTexture != 0)
+			return true;
+
+		depthTexture = glGenTextures();
+		glActiveTexture(TEXTURE_UNIT_SCENE_DEPTH);
+		glBindTexture(GL_TEXTURE_2D, depthTexture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, resolution[0], resolution[1],
+			0, GL_DEPTH_COMPONENT, GL_FLOAT, 0L);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
+		int status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+		int error = glGetError();
+		if (status == GL_FRAMEBUFFER_COMPLETE && error == GL_NO_ERROR)
+			return true;
+
+		log.warn("HD Extended depth target unavailable (framebuffer {}, OpenGL error {}). Contact occlusion disabled for this scene.", status, error);
+		releaseDepth();
+		depthUnavailable = true;
+		return false;
+	}
+
+	private void releaseDepth() {
+		if (depthTexture == 0)
+			return;
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+		glDeleteTextures(depthTexture);
+		depthTexture = 0;
+	}
+
+	/** Resolves the scene and draws it to the canvas without touching the interface texture. */
+	@Override
+	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
+		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
+		float[] inverseViewProjection, float[] cameraPosition) {
+		int sharpness = config.extendedSharpness();
+		int contactOcclusion = hasSceneDepth ? config.extendedContactOcclusion() : 0;
+		if (sharpness <= 0 && contactOcclusion <= 0) {
+			if (framebuffer != 0 || targetUnavailable)
+				destroyTarget();
+			return false;
+		}
+		if (!program.isValid() || !ensureTarget(format, resolution))
+			return false;
+		if (contactOcclusion <= 0) {
+			releaseDepth();
+			depthUnavailable = false;
+		}
+		boolean useDepth = contactOcclusion > 0 && ensureDepth(resolution);
+		if (sharpness <= 0 && !useDepth)
+			return false;
+
+		// Resolve multisampling and keep the scene at its internal render resolution.
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, sceneFramebuffer);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+		glBlitFramebuffer(0, 0, resolution[0], resolution[1],
+			0, 0, resolution[0], resolution[1], GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		int colorError = glGetError();
+		if (colorError != GL_NO_ERROR) {
+			log.warn("HD Extended color resolve failed (OpenGL error {}). Using standard scene presentation.", colorError);
+			releaseTarget();
+			targetUnavailable = true;
+			return false;
+		}
+		if (useDepth) {
+			glBlitFramebuffer(0, 0, resolution[0], resolution[1],
+				0, 0, resolution[0], resolution[1], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+			int error = glGetError();
+			if (error != GL_NO_ERROR) {
+				log.warn("HD Extended depth resolve failed (OpenGL error {}). Contact occlusion disabled for this scene.", error);
+				releaseDepth();
+				depthUnavailable = true;
+				useDepth = false;
+			}
+		}
+		if (sharpness <= 0 && !useDepth)
+			return false;
+
+		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
+		glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+		glColorMask(true, true, true, true);
+		glDisable(GL_BLEND);
+		glDisable(GL_CULL_FACE);
+		glDisable(GL_DEPTH_TEST);
+
+		glActiveTexture(TEXTURE_UNIT_SCENE_PRESENTATION);
+		glBindTexture(GL_TEXTURE_2D, colorTexture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+		program.use();
+		program.sharpness.set(Math.max(0, Math.min(sharpness, 100)) / 100f);
+		program.contactOcclusion.set(useDepth ? Math.min(contactOcclusion, 100) / 100f : 0f);
+		if (useDepth) {
+			glActiveTexture(TEXTURE_UNIT_SCENE_DEPTH);
+			glBindTexture(GL_TEXTURE_2D, depthTexture);
+			program.inverseViewProjection.set(inverseViewProjection);
+			program.cameraPosition.set(cameraPosition);
+		}
+		glBindVertexArray(fullscreenVao);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glBindVertexArray(0);
+		glUseProgram(0);
+		int drawError = glGetError();
+		if (drawError != GL_NO_ERROR) {
+			log.warn("HD Extended presentation failed (OpenGL error {}). Using standard scene presentation.", drawError);
+			releaseTarget();
+			targetUnavailable = true;
+			return false;
+		}
+		return true;
+	}
+
+	private static class PresentationProgram extends ShaderProgram {
+		private final UniformTexture sceneColor = addUniformTexture("sceneColor");
+		private final UniformTexture sceneDepth = addUniformTexture("sceneDepth");
+		private final Uniform1f sharpness = addUniform1f("sharpness");
+		private final Uniform1f contactOcclusion = addUniform1f("contactOcclusion");
+		private final UniformMat4 inverseViewProjection = addUniformMat4("inverseViewProjection");
+		private final Uniform3f cameraPosition = addUniform3f("cameraPosition");
+
+		private PresentationProgram() {
+			super(template -> template
+				.add(GL_VERTEX_SHADER, "scene_present_vert.glsl")
+				.add(GL_FRAGMENT_SHADER, "scene_present_frag.glsl"));
+		}
+
+		@Override
+		protected void initialize() {
+			sceneColor.set(TEXTURE_UNIT_SCENE_PRESENTATION);
+			sceneDepth.set(TEXTURE_UNIT_SCENE_DEPTH);
+		}
+	}
+}

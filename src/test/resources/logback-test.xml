@@ -8,10 +8,10 @@
     </encoder>
   </appender>
 
-  <appender name="117HD_LOG" class="ch.qos.logback.core.rolling.RollingFileAppender">
-    <file>117hd.log</file>
+  <appender name="HD_EXTENDED_LOG" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>hd-extended.log</file>
     <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-      <fileNamePattern>117hd.%d{yyyy-MM-dd}.log</fileNamePattern>
+      <fileNamePattern>hd-extended.%d{yyyy-MM-dd}.log</fileNamePattern>
       <maxHistory>2</maxHistory>
     </rollingPolicy>
     <encoder>
@@ -21,13 +21,19 @@
     </encoder>
   </appender>
 
-  <logger name="rs117.hd" level="debug" additivity="false">
+  <logger name="hdextended" level="debug" additivity="false">
     <appender-ref ref="CONSOLE"/>
-    <appender-ref ref="117HD_LOG"/>
+    <appender-ref ref="HD_EXTENDED_LOG"/>
   </logger>
 
-  <logger name="rs117.hd.HdPluginTest" level="debug" additivity="false">
-    <appender-ref ref="117HD_LOG"/>
+  <logger name="rs117.hd" level="debug" additivity="false">
+    <appender-ref ref="CONSOLE"/>
+    <appender-ref ref="HD_EXTENDED_LOG"/>
+  </logger>
+
+  <logger name="hdextended.HdPluginTest" level="debug" additivity="false">
+    <appender-ref ref="CONSOLE"/>
+    <appender-ref ref="HD_EXTENDED_LOG"/>
   </logger>
 
   <root level="info">

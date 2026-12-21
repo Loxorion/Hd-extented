@@ -1,36 +1,37 @@
-<p align="center"><img width=60% src="https://user-images.githubusercontent.com/831317/223843536-9aa497c7-37ed-4d5f-98fd-1ba8aaa99d40.png"></p>
+# HD Extended 0.2.0
 
-<p align="center">
-  <img src="https://img.shields.io/discord/886733267284398130.svg?label=Discord&logo=Discord&colorB=7289da&style=for-the-badge">
-</p>
+Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
+## Renderização
 
-# 117 HD
+O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um passe de apresentação opcional na etapa anterior à interface do jogo.
 
-GPU renderer with a suite of graphical enhancements.
+- **117 HD** conserva os materiais, iluminação, sombras, ambientes e demais opções do projeto original.
+- **HD Extended** oferece apenas a nitidez adaptativa e a oclusão ambiente experimental por profundidade. Desativar o complemento retorna ao passe de apresentação convencional do 117 HD.
 
-# How to install it
+O plugin 117 HD publicado atualmente precisa receber uma pequena integração para expor essa etapa a extensões. O cliente de teste registra uma revisão local do código do 117 HD com essa integração, junto ao HD Extended.
 
-- Download RuneLite from their website: https://runelite.net
-- Launch RuneLite
-- Click the Wrench icon on the top right of the RuneLite window
-- Click the Plugin-Hub button on the right side near the top
-- Search for "117 HD"
-- Click Install
+## Teste no Windows
 
-![Installation intruction gif](https://user-images.githubusercontent.com/72366279/223843005-6175c825-7f35-4bcb-84eb-882321a017f7.gif)
+Após finalizar a sessão em outro cliente, abra `Iniciar-HD-Extended-Jagex.bat` para usar a sessão Jagex existente, ou `Iniciar-HD-Extended.bat` para o fluxo oficial **Jagex Accounts**.
 
-# Links
-![discord](https://user-images.githubusercontent.com/5789682/173276137-8ea82e88-4ec1-444f-baf0-4b0dc171901f.png)
-[Discord](https://discord.gg/U4p6ChjgSE) - Our Discord server.
+O perfil de teste reside em `build/dev-home` desta versão. Na primeira preparação, `importNormalPlugins` importa a seleção de plugins e seus estados de ativação do perfil normal ativo, os JARs disponíveis no cache de plugins e as configurações do 117 HD. O cliente consulta o Plugin Hub para obter os JARs faltantes que estiverem disponíveis.
 
-🔌 [117HD](https://github.com/117HD/RLHD) - The plugin's source code.
+## Compilação
 
-🤖 [Discord-Bot](https://github.com/117HD/discord-bot) - Our Discord bot's source code.
+```powershell
+.\gradlew.bat --no-daemon --max-workers=1 jar bridgeJar
+```
 
-# Links to the original author
-![twitter](https://user-images.githubusercontent.com/5789682/173276125-347af1a5-e866-4770-97b2-7ebd3ab1aaa6.png)
-[117's Twitter](https://twitter.com/117scape) - The original author's Twitter handle.
+São gerados dois componentes em `build/libs`:
 
-![patreon](https://user-images.githubusercontent.com/5789682/173276176-22dd9dcc-40c8-472b-9da2-455eebec296a.png)
-[117's Patreon](https://www.patreon.com/RS_117) - If you wish to support the original author of the plugin.
+- `hd-extended-0.2.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.2.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+
+O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
+
+## Créditos e licença
+
+O renderizador é baseado no [117 HD](https://github.com/117HD/RLHD), originalmente criado por [117](https://twitter.com/117scape), commit `e4c44cfc58ab405b45e66e1122cc669883e0cc7e`. Mantém a licença BSD 2-Clause e os avisos de copyright. Os ativos de terceiros possuem seus próprios termos, documentados em `src/main/resources/rs117/hd/scene/textures/000_licenses.txt`.
+
+O desenvolvimento da integração temporal e de backends Vulkan será feito sobre os dados da cena do 117 HD, com o mesmo princípio de um complemento independente.
