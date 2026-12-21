@@ -1,4 +1,4 @@
-# HD Extended 0.7.3
+# HD Extended 0.8.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.7.3**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.8.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -97,11 +97,19 @@ Abra **HD Extended → Processamento externo → Ativar**. A primeira ativação
 | Ativar | Liga ou desliga o processamento da janela. |
 | Frame Generation | Desligado ou 2x a 8x. O padrão continua 4x adaptativo. |
 | Multiplicador adaptativo | Usa a taxa de entrada e a frequência do monitor para calcular quantos quadros cabem. Desligar força o fator escolhido e pode aumentar o atraso. |
-| Filtro neural | Aplica o filtro de luminância local à captura, incluindo a interface. |
+| Filtro neural | Aplica o filtro de luminância à cena, preservando os blocos identificados como interface. |
 | Intensidade neural | Ajustável de 0 a 100%, com padrão de 65%. |
 | Inicialização automática | Restaura o estado de Ativar nas próximas sessões. Desligue para começar com a captura desativada. |
 
 O contador superior está sempre ligado com o complemento. Mostra apenas o FPS de saída quando há interpolação e o FPS do RuneLite nos demais casos.
+
+#### Fluidez e proteção da interface
+
+A v0.8.0 preserva o quadro original nos blocos ocupados pela interface e fora da área de jogo. O modo adaptativo encurta uma sequência atrasada quando uma captura mais nova chega. Em cortes bruscos ou quando o movimento estimado não combina com a imagem, a saída prioriza o quadro recente. O modo fixo continua disponível para comparação.
+
+Enquanto há apresentações, o painel mostra **Captura → saída**, o tempo médio desde a captura do Windows até o retorno de Present, e **Intervalo P95**, o tempo que 95% dos intervalos entre envios não ultrapassaram. Passe o mouse sobre as medidas para ver os quadros gerados e os intermediários pulados no período. Esses números excluem o tempo entre o clique e o início da captura e o atraso físico da tela.
+
+Para avaliar em 240 Hz, experimente **Limitado → 60**, **4×** e **Multiplicador adaptativo**. Mantenha a mesma resolução e compare com o processamento desligado. Gire a câmera perto de uma ponte, abra o inventário e o menu de contexto e observe o minimapa e o chat. Uma cadência regular de 240 saídas por segundo equivale a cerca de 4,17 ms entre envios. O Windows, o driver e a cena podem limitar o resultado. A máscara é aproximada, por isso menus recém-abertos e textos em movimento ainda podem apresentar distorções.
 
 O componente solicita [captura sem borda ao Windows](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired?view=winrt-26100). Se o Windows negar acesso, o processamento externo é desativado. Outros programas ainda podem exigir o indicador na mesma janela. Para encerrar a captura, desmarque **External processing → Enable** ou **Processamento externo → Ativar**. A captura também para se a geração de quadros estiver desligada e o filtro estiver desligado ou em zero.
 
@@ -145,7 +153,7 @@ Essas técnicas dependem da câmera. O reflexo pode sumir ao girar a visão ou s
 
 **Nitidez (40%)** realça detalhes finos. **Relevo local (55%)** destaca o contraste entre áreas vizinhas. **Brilho difuso (25%)** espalha o brilho das regiões claras. O perfil preserva os valores já salvos.
 
-Para medir o custo, use Normal na mesma posição e altere uma opção por vez. Com Relevo local e Brilho difuso em zero, a extensão pula a geração dos níveis reduzidos da imagem. Zere GTAO, Luz indireta, Água natural e Reflexos SSR para evitar copiar a profundidade. Com esses quatro controles, Nitidez, Relevo local e Brilho difuso em zero, Reconstrução em Padrão, Processamento externo desligado e Visualização em Normal, volta a apresentação original do 117 HD.
+Para medir o custo, use Normal na mesma posição e altere uma opção por vez. Com Relevo local e Brilho difuso em zero, a extensão pula a geração dos níveis reduzidos da imagem. Zere GTAO, Luz indireta, Água natural, Reflexos SSR e Névoa suave para evitar copiar a profundidade. Com esses cinco controles, Nitidez, Relevo local e Brilho difuso em zero, Reconstrução em Padrão, Processamento externo desligado e Visualização em Normal, volta a apresentação original do 117 HD.
 
 O arquivo `hd-extended.log` registra `HD Extended presented` após o primeiro desenho bem-sucedido e quando os parâmetros mudam. O campo `depth=true` confirma o uso da profundidade para as sombras.
 
@@ -167,8 +175,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.7.3.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.7.3.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.8.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.8.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.7.3";
+	String VERSION = "0.8.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {

@@ -78,6 +78,9 @@ struct Capture {
 
     // Keep only the latest queued surface. Copy on GPU before releasing the frame.
     bool read(Gpu& gpu) {
+        // A coalesced notification may already be set when the swap chain
+        // becomes ready. Only future arrivals should preempt this pair.
+        ResetEvent(signal->get());
         Direct3D11CaptureFrame frame{nullptr};
         for(int i=0;i<3;++i) {
             auto candidate=pool.TryGetNextFrame();
@@ -105,7 +108,7 @@ struct Capture {
         std::swap(gpu.newer,gpu.older);
         D3D11_BOX region{0,0,0,gpu.w,gpu.h,1};
         gpu.ctx->CopySubresourceRegion(gpu.newer.data.get(),0,0,0,0,input.get(),0,&region);
-        gpu.ctx->GenerateMips(gpu.newer.srv.get());
+        gpu.newer.needsMips=true;
         stamp=lastPacket;
         return true;
     }
@@ -189,6 +192,10 @@ static bool placeSurface(HWND overlay, HWND source, int width, int height) {
 
 struct Schedule {
     double credit{};
+    static int expired(int drawn, int slots, bool adaptive, HANDLE signal) {
+        int pending=slots-drawn-1;
+        return adaptive && pending>0 && WaitForSingleObject(signal,0)==WAIT_OBJECT_0 ? pending : 0;
+    }
     int count(int limit, double inputPeriod, int hz, bool valid, bool adaptive=true) {
         if(!valid || !adaptive || inputPeriod<=0) { credit=0; return valid && !adaptive ? limit : 1; }
         double slots=std::clamp(inputPeriod*hz,1.,double(limit))+credit;
@@ -224,6 +231,44 @@ struct Control {
     float amount() const { return neural ? strength/100.f : 0.f; }
 };
 
+// Windows Graphics Capture timestamps and QPC share a time base.
+// Measure submissions, not scanout time or end-to-end input latency.
+static int64_t now100ns() {
+    static const int64_t frequency=[] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f.QuadPart; }();
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart/frequency*10000000 + t.QuadPart%frequency*10000000/frequency;
+}
+
+struct Timing {
+    int64_t previous{}, ageSum{};
+    int samples{}, ageCount{}, skipped{};
+    int64_t intervals[1024]{};
+
+    void record(int64_t captured, int64_t submitted) {
+        if(previous && submitted>previous && samples<1024)
+            intervals[samples++]=submitted-previous;
+        previous=submitted;
+        if(submitted>=captured) {
+            ageSum+=submitted-captured;
+            ++ageCount;
+        }
+    }
+
+    int p95us() {
+        if(!samples) return 0;
+        int index=(samples*95-1)/100;
+        std::nth_element(intervals,intervals+index,intervals+samples);
+        return int(intervals[index]/10);
+    }
+    int meanAgeUs() const { return ageCount ? int(ageSum/ageCount/10) : 0; }
+
+    void report(int generated) {
+        printf("TIMING %d %d %d %d\n",meanAgeUs(),p95us(),generated,skipped);
+        ageSum=ageCount=samples=skipped=0;
+    }
+};
+
 struct Session {
     HWND source;
     Gpu gpu;
@@ -231,11 +276,23 @@ struct Session {
     Window window;
     Display display;
     Schedule schedule;
+    Timing timing;
+    bool history=false;
     int hz, slots=1, drawn=1, presented=0, generated=0;
     bool allowed=false, visible=false;
     ULONGLONG last=0, statsStart=GetTickCount64(), lastProgress=statsStart;
 
+    void protect(const MaskPacket& mask) {
+        RECT frame{};
+        if(mask.valid() && GetWindowRect(source,&frame))
+            gpu.protect(mask,frame,bounds(source));
+    }
+
     void resetRate() {
+        timing={};
+        history=false;
+        schedule.credit=0;
+        drawn=slots=1;
         puts("FPS 0");
         statsStart=GetTickCount64();
         presented=generated=0;
@@ -263,11 +320,20 @@ struct Session {
         if(!allowed && result!=WAIT_OBJECT_0) return;
         allowed=true;
 
+        // When a newer capture arrives early, finish the current pair with
+        // its real frame instead of displaying more outdated intermediates.
+        int expired=Schedule::expired(drawn,slots,state.adaptive,capture.signal->get());
+        timing.skipped+=expired;
+        drawn+=expired;
         if(drawn==slots) {
             auto before=capture.stamp;
+            auto priorPeriod=capture.period;
             if(!capture.read(gpu)) return;
             lastProgress=last=GetTickCount64();
-            bool continuous=before && capture.stamp-before<1'250'000 && visible;
+            double gap=(capture.stamp-before)/1.e7;
+            bool continuous=history && before && gap<0.125 && visible &&
+                (priorPeriod<=0 || gap<=std::max(0.035,priorPeriod*2.5));
+            history=true;
             slots=schedule.count(state.factor,capture.period,hz,continuous,state.adaptive);
             drawn=0;
             if(slots>1) gpu.estimateMotion();
@@ -275,6 +341,7 @@ struct Session {
         if(!visibleSource(source)) return;
         if(now-statsStart>=1000) {
             hz=refreshRate(source);
+            timing.report(generated);
             printf("FPS %d\n",state.outputFps(presented,generated,now-statsStart));
             statsStart=now;
             presented=generated=0;
@@ -285,6 +352,7 @@ struct Session {
         check_hresult(hr);
         allowed=false;
         if(hr!=S_OK) { resetRate(); return; }
+        timing.record(capture.stamp,now100ns());
         ++presented;
         if(drawn<slots) ++generated;
         if(!visible) visible=placeSurface(window.handle,source,capture.width,capture.height);
@@ -324,6 +392,8 @@ static int managed(DWORD pid, bool probe) {
         }
     }
     Control state;
+    MaskPacket mask{};
+    bool maskChanged=false;
     std::unique_ptr<Session> active;
     printf("READY 1\n");
     ULONGLONG retryAt=0;
@@ -336,6 +406,15 @@ static int managed(DWORD pid, bool probe) {
         while(bytes>=4) {
             BYTE data[4];
             DWORD n=0;
+            if(!PeekNamedPipe(pipe,data,4,&n,nullptr,nullptr) || n!=4) return 4;
+            if(data[0]==2) {
+                if(bytes<sizeof mask) break;
+                if(!ReadFile(pipe,&mask,sizeof mask,&n,nullptr) || n!=sizeof mask || !mask.valid()) return 4;
+                bytes-=n;
+                maskChanged=true;
+                if(probe) puts("MASK OK");
+                continue;
+            }
             Control previous=state;
             if(!ReadFile(pipe,data,4,&n,nullptr) || n!=4 || !state.apply(data)) return 4;
             bytes-=4;
@@ -375,6 +454,11 @@ static int managed(DWORD pid, bool probe) {
                     continue; // Recheck the parent and window after the system prompt.
                 }
                 active=std::make_unique<Session>(target);
+                maskChanged=true;
+            }
+            if(maskChanged) {
+                active->protect(mask);
+                maskChanged=false;
             }
             active->tick(state);
             if(active->visible) failures=0;

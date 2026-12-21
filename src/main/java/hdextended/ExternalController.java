@@ -29,6 +29,21 @@ final class ExternalController implements AutoCloseable {
 	private boolean blocked;
 	private Process process;
 	private byte[] sent;
+	private volatile byte[] mask;
+	private byte[] sentMask;
+	private long lastMask;
+
+	// No pipe I/O on the render thread. Never keep the supplied interface pixels.
+	void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {
+		byte[] state = requested;
+		if (closed || state == null || (state[1] & 17) != 17 ||
+			(state[2] == 1 && ((state[1] & 4) == 0 || state[3] == 0))) return;
+		long now = System.nanoTime();
+		if (now - lastMask < 50_000_000L && lastMask != 0) return;
+		lastMask = now;
+		byte[] next = InterfaceMask.capture(canvas, pixels, width, height);
+		if (next != null) mask = next;
+	}
 
 	ExternalController(Consumer<String> event) {
 		this.event = event;
@@ -47,7 +62,7 @@ final class ExternalController implements AutoCloseable {
 		requested = packet(config, loggedIn);
 		if (!started && config.externalEnabled()) {
 			started = true;
-			worker.scheduleWithFixedDelay(this::poll, 0, 70, TimeUnit.MILLISECONDS);
+			worker.scheduleWithFixedDelay(this::poll, 0, 16, TimeUnit.MILLISECONDS);
 		}
 	}
 
@@ -76,6 +91,7 @@ final class ExternalController implements AutoCloseable {
 			if (closed || state == null) return;
 			boolean enabled = (state[1] & 1) != 0;
 			if (!enabled) blocked = false;
+			if ((state[1] & 17) != 17) mask = null;
 			if (process == null) {
 				if (blocked || !enabled || (state[1] & 16) == 0) return;
 				String executable = System.getProperty("hdextended.display");
@@ -83,6 +99,7 @@ final class ExternalController implements AutoCloseable {
 				process = launch(Path.of(executable), false);
 				line.setLength(0);
 				sent = null;
+				sentMask = null;
 			}
 
 			InputStream in = process.getInputStream();
@@ -92,7 +109,7 @@ final class ExternalController implements AutoCloseable {
 				if (c == '\n') {
 					String message = line.toString();
 					line.setLength(0);
-					if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ") || message.startsWith("FPS ")) post(message);
+					if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ") || message.startsWith("FPS ") || message.startsWith("TIMING ")) post(message);
 					else if (!message.isBlank()) log.debug("HD Extended display {}", message);
 				} else if (c != '\r' && line.length() < 200) {
 					line.append((char) c);
@@ -109,6 +126,12 @@ final class ExternalController implements AutoCloseable {
 				process.getOutputStream().write(state);
 				process.getOutputStream().flush();
 				sent = state;
+			}
+			byte[] latest = mask;
+			if (latest != null && !Arrays.equals(latest, sentMask)) {
+				process.getOutputStream().write(latest);
+				process.getOutputStream().flush();
+				sentMask = latest;
 			}
 		} catch (IOException | RuntimeException ex) {
 			log.warn("Cannot communicate with HD Extended display", ex);

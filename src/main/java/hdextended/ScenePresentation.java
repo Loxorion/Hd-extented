@@ -20,6 +20,7 @@ import static org.lwjgl.opengl.GL33C.*;
 @Slf4j
 public class ScenePresentation implements ScenePresentationEffect {
 	private final HdExtendedConfig config;
+	private final ExternalController display;
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
 	private int originX, originZ;
@@ -40,12 +41,17 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final java.util.function.Consumer<String> onResolution;
 
 	public ScenePresentation(HdExtendedConfig config) {
-		this(config, ignored -> {});
+		this(config, ignored -> {}, null);
 	}
 
-	ScenePresentation(HdExtendedConfig config, java.util.function.Consumer<String> onResolution) {
+	ScenePresentation(HdExtendedConfig config, java.util.function.Consumer<String> onResolution, ExternalController display) {
+		this.display = display;
 		this.config = config;
 		this.onResolution = onResolution;
+	}
+
+	@Override public void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {
+		if (display != null) display.protectInterface(canvas, pixels, width, height);
 	}
 
 	@Override public float renderScale(float original, int viewportHeight) {

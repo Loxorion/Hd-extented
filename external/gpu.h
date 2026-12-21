@@ -11,10 +11,21 @@ using winrt::check_hresult;
 using winrt::check_bool;
 
 struct Texture {
+    bool needsMips=false;
     com_ptr<ID3D11Texture2D> data;
     com_ptr<ID3D11RenderTargetView> rtv;
     com_ptr<ID3D11ShaderResourceView> srv;
 };
+
+// A fixed-size little-endian packet from InterfaceMask.java. Coordinates
+// describe the canvas inside the outer AWT frame, independent of desktop DPI.
+struct MaskPacket {
+    UINT type{};
+    unsigned short left{},top{},right{},bottom{};
+    UINT rows[80][4]{};
+    bool valid() const { return type==2 && left<right && top<bottom; }
+};
+static_assert(sizeof(MaskPacket)==1292);
 
 struct Gpu {
     static constexpr auto bgra = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -23,7 +34,11 @@ struct Gpu {
     com_ptr<ID3D11VertexShader> triangle;
     com_ptr<ID3D11PixelShader> flow, output;
     com_ptr<ID3D11SamplerState> sampler;
-    com_ptr<ID3D11Buffer> constants;
+    com_ptr<ID3D11Buffer> constants, interfaceBuffer;
+    struct InterfaceData {
+        float originX{}, originY{}, scaleX{}, scaleY{};
+        UINT rows[80][4]{};
+    };
     Texture older, newer, motion;
     UINT w=0, h=0;
     struct Settings { float dx, dy, phase, neural, split, pad[3]; };
@@ -45,6 +60,10 @@ struct Gpu {
         b.ByteWidth=sizeof(Settings);
         b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         check_hresult(device->CreateBuffer(&b,nullptr,constants.put()));
+        b.ByteWidth=sizeof(InterfaceData);
+        check_hresult(device->CreateBuffer(&b,nullptr,interfaceBuffer.put()));
+        auto hud=interfaceBuffer.get();
+        ctx->PSSetConstantBuffers(1,1,&hud);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(triangle.get(),nullptr,0);
         auto ss=sampler.get();
@@ -69,9 +88,25 @@ struct Gpu {
 
     void resize(UINT width, UINT height) {
         w=width; h=height;
+        InterfaceData blank{};
+        ctx->UpdateSubresource(interfaceBuffer.get(),0,nullptr,&blank,0,0);
         older=texture(w,h,bgra,6);
         newer=texture(w,h,bgra,6);
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
+    }
+
+    void protect(const MaskPacket& packet, RECT frame, RECT capture) {
+        if(!packet.valid()) return;
+        float dx=float(frame.right-frame.left)/65535.f;
+        float dy=float(frame.bottom-frame.top)/65535.f;
+        if(dx<=0 || dy<=0) return;
+        InterfaceData data{};
+        data.originX=(frame.left-capture.left+dx*packet.left)/w;
+        data.originY=(frame.top-capture.top+dy*packet.top)/h;
+        data.scaleX=w/(dx*(packet.right-packet.left));
+        data.scaleY=h/(dy*(packet.bottom-packet.top));
+        memcpy(data.rows,packet.rows,sizeof data.rows);
+        ctx->UpdateSubresource(interfaceBuffer.get(),0,nullptr,&data,0,0);
     }
 
     void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool estimate=false, bool split=false) {
@@ -90,7 +125,16 @@ struct Gpu {
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
 
-    void estimateMotion() { draw(motion.rtv.get(),1,0,true); }
+    void estimateMotion() {
+        // The neural-only path and full-rate passthrough sample level zero.
+        for(Texture* input : {&older, &newer}) {
+            if(input->needsMips) {
+                ctx->GenerateMips(input->srv.get());
+                input->needsMips=false;
+            }
+        }
+        draw(motion.rtv.get(),1,0,true);
+    }
 
 };
 

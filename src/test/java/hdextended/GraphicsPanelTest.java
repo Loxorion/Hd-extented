@@ -103,6 +103,8 @@ public class GraphicsPanelTest {
 			});
 			SwingUtilities.invokeAndWait(() -> {
 				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Save", "Load", "Import…", "Export…");
+				view.timing("4321 8333 60 3");
+				check("<html>Capture → output 4.3 ms<br>P95 interval 8.3 ms</html>");
 				var row = findLimit(nativePanel);
 				assertNotNull(row);
 				assertFalse(row.isVisible());
@@ -116,6 +118,7 @@ public class GraphicsPanelTest {
 				verify(settings).setConfiguration("hdextended", "language", "PORTUGUESE");
 			});
 			SwingUtilities.invokeAndWait(() -> {
+				check("<html>Captura → saída 4,3 ms<br>Intervalo P95 8,3 ms</html>");
 				check("Idioma", "Água", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }

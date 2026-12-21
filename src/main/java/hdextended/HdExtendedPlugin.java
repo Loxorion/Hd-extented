@@ -68,10 +68,10 @@ public class HdExtendedPlugin extends Plugin {
 		panel = new GraphicsPanel(config, settings);
 		var root = SwingUtilities.getRootPane(client.getCanvas());
 		panel.start(root == null ? null : root.getContentPane());
-		presentation = new ScenePresentation(config, panel::resolution);
+		display = new ExternalController(this::onDisplayEvent);
+		presentation = new ScenePresentation(config, panel::resolution, display);
 		host.registerScenePresentationEffect(presentation);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
-		display = new ExternalController(this::onDisplayEvent);
 		applyProfile();
 	}
 
@@ -151,6 +151,10 @@ public class HdExtendedPlugin extends Plugin {
 	}
 
 	private void onDisplayEvent(String message) {
+		if (message.startsWith("TIMING ")) {
+			if (panel != null && loggedIn && config.externalEnabled()) panel.timing(message.substring(7));
+			return;
+		}
 		if (message.startsWith("FPS ")) {
 			if (counter != null && showOutput()) counter.sample(message.substring(4));
 			return;

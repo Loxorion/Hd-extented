@@ -1780,12 +1780,15 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		} else if (uiWidth > uiResolution[0] || uiHeight > uiResolution[1]) {
 			log.error("UI texture resolution mismatch ({}x{} > {}). Skipping UI...", uiWidth, uiHeight, uiResolution);
 		} else {
+			var effect = scenePresentationEffect;
+			var uiCanvas = client.getCanvas();
 			uiCopyJob = GenericJob
 				.build(
 					"AsyncUICopy",
 					t -> {
 						long start = System.nanoTime();
 						pbo.mapped().intView().put(pixels, 0, uiWidth * uiHeight);
+						if (effect != null) effect.protectInterface(uiCanvas, pixels, uiWidth, uiHeight);
 						frameTimer.add(Timer.COPY_UI_ASYNC, System.nanoTime() - start);
 					}
 				)

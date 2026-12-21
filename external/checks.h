@@ -158,13 +158,90 @@ static void testBackground() {
         GetWindow(surface,GW_HWNDPREV)==cover.handle,L"Background position or stacking mismatch");
     require(GetForegroundWindow()!=surface && GetForegroundWindow()!=source.handle &&
         GetForegroundWindow()!=cover.handle,L"Focus changed");
+    require(session.timing.ageCount>0 && session.timing.samples>0,L"Timing samples missing");
+    printf("WGC background test, mean capture to Present %.2f ms, P95 interval %.2f ms\n",
+        session.timing.meanAgeUs()/1000.,session.timing.p95us()/1000.);
     ShowWindow(source.handle,SW_HIDE);
     require(!placeSurface(surface,source.handle,256,160) && !IsWindowVisible(surface),L"Hidden source still visible");
     printf("Background: %d presents, %d generated; borderless, no focus, z-order, move and hide OK\n",
         session.presented,session.generated);
 }
 
+// Time complete 4x batches with GPU timestamps, excluding capture and scanout.
+// Alternate neural off/on so both modes see comparable clock and load changes.
+static void test4k(Gpu& gpu) {
+    gpu.resize(3840,2160);
+    auto target=gpu.texture(gpu.w,gpu.h);
+    std::vector<UINT> pattern(gpu.w*gpu.h);
+    for(int i=0;i<2;++i) {
+        for(UINT y=0;y<gpu.h;++y) for(UINT x=0;x<gpu.w;++x) {
+            UINT u=x+16*i;
+            UINT v=(u*3+y*2+((u/32)^(y/48))*7)&255;
+            pattern[y*gpu.w+x]=0xff000000u | v*0x10101u;
+        }
+        gpu.ctx->UpdateSubresource((i?gpu.newer:gpu.older).data.get(),0,nullptr,pattern.data(),4*gpu.w,0);
+    }
+    MaskPacket mask{2,0,0,65535,65535};
+    for(auto& row : mask.rows) row[3]=0xffff0000;
+    RECT rect{0,0,3840,2160};
+    gpu.protect(mask,rect,rect);
+    auto query=[&](D3D11_QUERY type) {
+        com_ptr<ID3D11Query> q;
+        D3D11_QUERY_DESC desc{type,0};
+        check_hresult(gpu.device->CreateQuery(&desc,q.put()));
+        return q;
+    };
+    auto clock=query(D3D11_QUERY_TIMESTAMP_DISJOINT);
+    auto first=query(D3D11_QUERY_TIMESTAMP), last=query(D3D11_QUERY_TIMESTAMP);
+    auto read=[&](ID3D11Query* q,auto& result) {
+        auto start=now100ns();
+        HRESULT hr;
+        while((hr=gpu.ctx->GetData(q,&result,sizeof result,0))==S_FALSE) {
+            require(now100ns()-start<30000000,L"GPU benchmark timeout");
+            SwitchToThread();
+        }
+        check_hresult(hr);
+    };
+    std::vector<double> samples[2];
+    for(int i=-24;i<42;++i) {
+        int mode=(i+24)%2;
+        if(!mode) std::swap(gpu.older,gpu.newer);
+        gpu.newer.needsMips=true;
+        gpu.ctx->Begin(clock.get());
+        gpu.ctx->End(first.get());
+        gpu.estimateMotion();
+        for(int slot=1;slot<=4;slot++) gpu.draw(target.rtv.get(),slot/4.f,mode?.65f:0.f);
+        gpu.ctx->End(last.get());
+        gpu.ctx->End(clock.get());
+        gpu.ctx->Flush();
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT freq{};
+        read(clock.get(),freq);
+        UINT64 begin=0,end=0;
+        read(first.get(),begin);
+        read(last.get(),end);
+        if(i>=0 && !freq.Disjoint && freq.Frequency && end>begin)
+            samples[mode].push_back((end-begin)*1000./freq.Frequency);
+    }
+    for(int mode=0;mode<2;++mode) {
+        auto& ms=samples[mode];
+        require(ms.size()>=10,L"Too few valid GPU timestamps");
+        std::sort(ms.begin(),ms.end());
+        printf("4K synthetic 4x GPU batch, neural %d%%: median %.2f ms, P95 %.2f ms (%zu batches)\n",
+            mode?65:0,ms[ms.size()/2],ms[(95*ms.size()-1)/100],ms.size());
+    }
+}
+
 static int test() {
+    Timing timing;
+    for(int i=1;i<=101;i++) timing.record(i*41670-20000,i*41670);
+    require(timing.meanAgeUs()==2000 && timing.p95us()==4167,L"Timing conversion");
+    timing.report(75);
+    winrt::handle incoming(CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    require(Schedule::expired(1,8,true,incoming.get())==0,L"No new capture");
+    SetEvent(incoming.get());
+    require(Schedule::expired(1,8,false,incoming.get())==0,L"Fixed schedule changed");
+    require(Schedule::expired(7,8,true,incoming.get())==0,L"Skipped real image");
+    require(Schedule::expired(1,8,true,incoming.get())==6,L"Stale intermediates");
     Schedule schedule;
     require(schedule.count(4,1./60,240,false)==1,L"History not reset");
     require(schedule.count(4,1./60,240,true)==4,L"4x");
@@ -237,7 +314,35 @@ static int test() {
     }
     require(changed>0,L"Split right side unchanged");
     puts("Local neural filter and split OK");
+    // Test the same packed, nonzero-offset canvas and mask used over the DEV.
+    MaskPacket mask{2,8192,0,57343,65535};
+    for(auto& row : mask.rows) row[2]=0xFFFFFFFF;
+    RECT frameRect{10,10,522,266};
+    gpu.protect(mask,frameRect,frameRect);
+    gpu.estimateMotion();
+    gpu.draw(out.rtv.get(),.25f,1);
+    auto protectedFrame=pixels(gpu,out);
+    int activeScene=0, protectedCount=0;
+    for(UINT i=0;i<b.size();++i) {
+        UINT x=i%gpu.w;
+        if(x<64 || x>=448 || (x>=256 && x<352)) {
+            require(protectedFrame[i]==b[i],L"UI color or position changed");
+            ++protectedCount;
+        } else if(protectedFrame[i]!=b[i]) ++activeScene;
+    }
+    require(activeScene>10000,L"Scene interpolation was disabled by UI mask");
+    printf("UI protected: %d exact pixels, %d scene pixels changed\n",protectedCount,activeScene);
+    // No old-frame ghosting at an abrupt cut.
+    const float black[]={0,0,0,1}, white[]={1,1,1,1};
+    gpu.ctx->ClearRenderTargetView(gpu.older.rtv.get(),black);
+    gpu.ctx->ClearRenderTargetView(gpu.newer.rtv.get(),white);
+    gpu.older.needsMips=gpu.newer.needsMips=true;
+    gpu.estimateMotion();
+    gpu.draw(out.rtv.get(),.125f,0);
+    for(UINT p : pixels(gpu,out)) require(p==0xffffffff,L"Stale image on hard cut");
+    puts("Hard cut at phase 1/8 OK");
     require(allowBorderless(true),L"No borderless consent for self-test");
+    test4k(gpu);
     testCapture(gpu);
     testBackground();
     puts("SELF-TEST PASSED");

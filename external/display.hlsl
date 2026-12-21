@@ -14,6 +14,20 @@ cbuffer Display : register(b0) {
     float split;
 };
 
+cbuffer InterfaceData : register(b1) {
+    float2 canvasOrigin;
+    float2 canvasScale;
+    uint4 uiRows[80];
+};
+
+bool protectedUi(float2 uv) {
+    if (canvasScale.x == 0) return false;
+    float2 p = (uv - canvasOrigin) * canvasScale;
+    if (any(p < 0) || any(p >= 1)) return true;
+    uint2 cell = uint2(p * float2(128, 80));
+    return (uiRows[cell.y][cell.x >> 5] & (1u << (cell.x & 31))) != 0;
+}
+
 struct Vertex { float4 pos : SV_Position; float2 uv : TEXCOORD; };
 Vertex Triangle(uint index : SV_VertexID) {
     Vertex v;
@@ -35,6 +49,7 @@ float4 patch4(Texture2D<float4> image, float2 uv, float level) {
 // Coarse-to-fine search with a zero-motion candidate to stabilize stationary UI.
 float4 Flow(Vertex v) : SV_Target {
     float2 uv = v.uv;
+    if (protectedUi(uv)) return 0;
     float2 d = 0;
     float score = 0;
     [loop] for (int level=5; level>=0; --level) {
@@ -63,13 +78,14 @@ float pairY(float2 uv, float2 stepUV) {
 float4 Output(Vertex v) : SV_Target {
     float2 uv = v.uv;
     float3 rgb = newer.SampleLevel(linearClamp, uv, 0).rgb;
-    if (split > 0 && uv.x < 0.5) return float4(rgb, 1);
+    if (protectedUi(uv) || (split > 0 && uv.x < 0.5)) return float4(rgb, 1);
     float2 sampleAt = uv;
-    if (phase < 1) {
+    [branch] if (phase < 1) {
         float2 guess = motion.SampleLevel(linearClamp, uv, 0).xy * pixel;
         float3 f = motion.SampleLevel(linearClamp, uv - (1-phase)*guess, 0).xyz;
         float2 from = uv + phase*f.xy*pixel;
         float2 to = uv - (1-phase)*f.xy*pixel;
+        if (protectedUi(from) || protectedUi(to)) return float4(rgb, 1);
         float3 a = older.SampleLevel(linearClamp, from, 0).rgb;
         float3 b = newer.SampleLevel(linearClamp, to, 0).rgb;
         float3 prior = older.SampleLevel(linearClamp, uv, 0).rgb;
@@ -79,11 +95,15 @@ float4 Output(Vertex v) : SV_Target {
         confidence *= 1 - smoothstep(0.10, 0.32, max(delta.r,max(delta.g,delta.b)));
         // Never move identical pixels, including menus and chat.
         if (any(abs(rgb-prior) > 0.007)) {
-            rgb = lerp(phase < 0.5 ? prior : rgb, lerp(a,b,phase), confidence);
+            // Favor the new sample at disocclusions and abrupt cuts. Pulling
+            // an unrelated old silhouette forward creates a second edge.
+            float mismatch = max(delta.r, max(delta.g, delta.b));
+            float3 fallback = phase < 0.5 && mismatch < 0.12 && f.z > 0.4 ? prior : rgb;
+            rgb = lerp(fallback, lerp(a,b,phase), confidence);
             sampleAt = lerp(uv,to,confidence);
         }
     }
-    if (detail > 0) {
+    [branch] if (detail > 0) {
         float4 pairs = float4(pairY(sampleAt, float2(pixel.x,0)), pairY(sampleAt, float2(0,pixel.y)),
                               pairY(sampleAt, pixel), pairY(sampleAt, float2(pixel.x,-pixel.y)));
         float y = luma(newer.SampleLevel(linearClamp, sampleAt, 0).rgb);

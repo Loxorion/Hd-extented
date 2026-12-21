@@ -59,6 +59,12 @@ public class ExternalControllerTest {
 			Settings s = new Settings();
 			s.enabled = true;
 			try (var commands = child.getOutputStream()) {
+				var mask = InterfaceMask.encode(new int[128 * 80], 128, 80, 10, 20, 256, 160, 320, 200);
+				commands.write(mask, 0, 32);
+				commands.flush();
+				commands.write(mask, 32, mask.length - 32);
+				commands.flush();
+				assertEquals("MASK OK", reply.readLine());
 				for (var factor : HdExtendedConfig.FrameGeneration.values()) {
 					s.factor = factor;
 					s.strength = 10 * factor.factor;

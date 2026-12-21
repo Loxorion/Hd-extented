@@ -4,6 +4,9 @@ package rs117.hd.api;
 public interface ScenePresentationEffect {
 	void initialize();
 
+	/** Borrow the current interface buffer only for the duration of the call. */
+	default void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {}
+
 	/** A temporary renderer setting. Null keeps the host's own FPS options. */
 	final class FrameRate {
 		public final boolean vsync;

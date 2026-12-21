@@ -36,6 +36,9 @@ final class GraphicsPanel implements AutoCloseable {
 	private boolean updating;
 	private boolean pending;
 	private java.util.Map<String, String> previousCustom;
+	private final JLabel timingLabel = new JLabel("", SwingConstants.CENTER);
+	private final Timer timingExpiry = new Timer(2200, e -> clearTiming());
+	private int[] lastTiming;
 	private final JLabel resolutionLabel = new JLabel("", SwingConstants.CENTER);
 	private final JComboBox<RenderPreset> preset = new JComboBox<>(RenderPreset.values());
 	private final AWTEventListener added = event -> {
@@ -46,9 +49,47 @@ final class GraphicsPanel implements AutoCloseable {
 
 	GraphicsPanel(HdExtendedConfig config, ConfigManager manager) {
 		this.config = config;
+		timingExpiry.setRepeats(false);
+		timingLabel.setVisible(false);
+		timingLabel.setName("hdextended.timing");
+		timingLabel.setForeground(new java.awt.Color(121, 218, 195));
 		this.manager = manager;
 		profiles = new GraphicsProfiles(config, manager.getConfig(HdPluginConfig.class));
 		preset.addActionListener(e -> selectPreset((RenderPreset) preset.getSelectedItem()));
+	}
+
+	void timing(String value) {
+		if (closed) return;
+		String[] fields = value.split(" ");
+		if (fields.length != 4) return;
+		int[] values = new int[4];
+		try {
+			for (int i = 0; i < fields.length; i++) {
+				values[i] = Integer.parseInt(fields[i]);
+				if (values[i] < 0) return;
+			}
+		} catch (NumberFormatException ignored) { return; }
+		if (values[1] == 0) { clearTiming(); return; }
+		lastTiming = values;
+		renderTiming(config.language() == Language.PORTUGUESE);
+		timingExpiry.restart();
+	}
+
+	private void clearTiming() {
+		lastTiming = null;
+		timingLabel.setVisible(false);
+	}
+
+	private void renderTiming(boolean pt) {
+		if (lastTiming == null) return;
+		timingLabel.setText(String.format(pt ? Locale.forLanguageTag("pt-BR") : Locale.US,
+			pt ? "<html>Captura → saída %.1f ms<br>Intervalo P95 %.1f ms</html>"
+				: "<html>Capture → output %.1f ms<br>P95 interval %.1f ms</html>",
+			lastTiming[0] / 1000.0, lastTiming[1] / 1000.0));
+		timingLabel.setToolTipText(pt
+			? "<html>Tempo médio da captura ao envio. Exclui o atraso de entrada e da tela.<br>95% dos intervalos ficaram até o P95.<br>Quadros gerados no período " + lastTiming[2] + " · Intermediários pulados " + lastTiming[3] + "</html>"
+			: "<html>Mean capture to submission time. Excludes input and scanout.<br>95% of intervals were at or below P95.<br>Generated frames this period " + lastTiming[2] + " · Skipped intermediates " + lastTiming[3] + "</html>");
+		timingLabel.setVisible(true);
 	}
 
 	void resolution(String value) {
@@ -118,6 +159,8 @@ final class GraphicsPanel implements AutoCloseable {
 
 	@Override public void close() {
 		closed = true;
+		timingExpiry.stop();
+		clearTiming();
 		Toolkit.getDefaultToolkit().removeAWTEventListener(added);
 		Container root = panel.get();
 		if (root != null) translate(root, false, false);
@@ -157,6 +200,14 @@ final class GraphicsPanel implements AutoCloseable {
 						if (isLanguage(box)) buttons(label.getParent().getParent(), pt, active);
 						else {
 							localizeOptions(box, pt);
+							if ("frameGeneration".equals(item.keyName())) {
+								Container section = label.getParent().getParent();
+								if (!active) section.remove(timingLabel);
+								else {
+									if (timingLabel.getParent() != section) section.add(timingLabel, 0);
+									renderTiming(pt);
+								}
+							}
 							if ("renderScale".equals(item.keyName())) scalePanel(label.getParent().getParent(), pt, active);
 						}
 					} else if (input instanceof JSpinner && "fpsLimit".equals(item.keyName())) {
