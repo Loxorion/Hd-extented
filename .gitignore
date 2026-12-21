@@ -16,3 +16,9 @@ hs_err_pid*
 shader-dumps/
 **/*.log
 bin/
+
+# Local RuneLite state and account credentials
+.runelite/
+credentials.properties
+profiles2/
+.env

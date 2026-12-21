@@ -4,6 +4,22 @@ Desenvolvido por Loxorion. [Twitch.tv/Loxorion](https://www.twitch.tv/Loxorion).
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
+## Distribution status / Estado da distribuição
+
+This is an experimental development build of 117hd Extended. It is not currently
+available through the RuneLite Plugin Hub. It requires a local 117 HD presentation
+bridge, and optional Windows frame generation uses a separate native executable.
+The published 117 HD plugin does not currently expose this extension interface.
+
+Plugin Hub submission requires approval of the rendering integration by the 117 HD
+maintainers and review of the implementation against the [RuneLite Plugin Hub rules](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features).
+These rules restrict external processes, reflection, other plugins' settings and
+core UI manipulation. The current implementation is for isolated development testing.
+
+Esta é a edição experimental para desenvolvimento. A distribuição pelo Plugin Hub
+depende de uma integração oficial do renderizador e da revisão dos recursos que
+dependam de APIs restritas. Consulte os [requisitos de submissão](https://github.com/runelite/plugin-hub#submitting-a-plugin).
+
 ## Renderização
 
 O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um passe de apresentação opcional na etapa anterior à interface do jogo.
