@@ -21,9 +21,12 @@ public final class PresentationGpuCheck {
 	private static final int W = 768, H = 512;
 	private static final int[] SIZE = { W, H };
 	private static final int[] VIEWPORT = { 0, 0, W, H };
-	private static final float[] INVERSE = Mat4.inverse(Mat4.perspectiveInfiniteReverseZ(1.5f, 1, 50));
+	private static final float[] PROJECTION = Mat4.perspectiveInfiniteReverseZ(1.5f, 1, 50);
+	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
-		int sharp, ao, clarity, bloom;
+		int sharp, ao, clarity, bloom, gi, ssr;
+		public int indirectLight() { return gi; }
+		public int waterReflections() { return ssr; }
 		Preview preview = Preview.NORMAL;
 		public Preview preview() { return preview; }
 		public int clarity() { return clarity; }
@@ -89,7 +92,7 @@ public final class PresentationGpuCheck {
 	private final int scene = target(Math.min(8, glGetInteger(GL_MAX_SAMPLES)), true);
 
 	private boolean draw(boolean depth) {
-		return pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_LINEAR, depth, INVERSE, new float[3]);
+		return pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_LINEAR, depth, INVERSE, PROJECTION, new float[3]);
 	}
 
 	private boolean requireEffect;
@@ -189,14 +192,100 @@ public final class PresentationGpuCheck {
 			settings.sharp = 20;
 			settings.clarity = 55;
 			settings.bloom = 25;
-			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_NEAREST, false, INVERSE, new float[3]));
+			assertTrue(pass.draw(scene, GL_RGBA8, SIZE, VIEWPORT, output, vao, GL_NEAREST, false, INVERSE, PROJECTION, new float[3]));
 			ByteBuffer nearest = BufferUtils.createByteBuffer(W * H * 4);
 			glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, nearest);
 			assertEquals(full, nearest);
+			checkLighting();
+			checkWater();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
 		}
+	}
+
+	private void checkLighting() throws Exception {
+		settings.sharp = settings.clarity = settings.bloom = 0;
+		settings.gi = 100;
+		assertFalse(draw(false));
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glClearColor(0.25f, 0.25f, 0.25f, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W / 2, 0, W / 2, H);
+		glClearColor(1, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer reference = original();
+		ByteBuffer bounced = measure("indirect", reference, true);
+		int k = (H / 2 * W + W / 2 - 3) * 4;
+		assertTrue((bounced.get(k) & 255) > (reference.get(k) & 255) + 8);
+		assertEquals(reference.get(k + 1), bounced.get(k + 1));
+		assertEquals(rgb(reference, 0), rgb(bounced, 0));
+		settings.preview = HdExtendedConfig.Preview.INDIRECT;
+		ByteBuffer light = measure("light-mask", reference, true);
+		assertTrue((light.get(k) & 255) > 0);
+		assertEquals(0, rgb(light, 0));
+		settings.preview = HdExtendedConfig.Preview.NORMAL;
+		settings.gi = 0;
+	}
+
+	private ByteBuffer original() {
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, scene);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output);
+		glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, output);
+		ByteBuffer data = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, data);
+		return data;
+	}
+
+	// Perspective fixture: blue water at Y=160, a red wall at Z=850.
+	// A strip at the left has identical depth but is deliberately dry.
+	private void checkWater() throws Exception {
+		settings.ssr = 100;
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		int samples = glGetInteger(GL_SAMPLES);
+		pass.prepareScene(scene, SIZE, samples, true);
+		assertEquals(GL_COLOR_ATTACHMENT1, glGetInteger(GL_DRAW_BUFFER1));
+		glClearBufferfv(GL_COLOR, 0, new float[]{ 0.9f, 0.1f, 0.1f, 1 });
+		glClearDepth(0.5 + 50.0 / 850);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		for (int y = 0; y < H / 2; ++y) {
+			double z = 160.0 * H / (H * 0.5 - y - 0.5);
+			if (z >= 850)
+				break;
+			glScissor(0, y, W, 1);
+			glClearDepth(0.5 + 50.0 / z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ 0.1f, 0.25f, 0.5f, 1 });
+			glScissor(W / 4, y, W - W / 4, 1);
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
+		}
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer reference = original();
+		ByteBuffer reflected = measure("ssr", reference, true);
+		int wet = (96 * W + W / 2) * 4;
+		int dry = (96 * W + W / 8) * 4;
+		assertTrue((reflected.get(wet) & 255) > (reference.get(wet) & 255) + 20);
+		assertEquals(rgb(reference, dry), rgb(reflected, dry));
+		assertEquals(rgb(reference, wet + 200 * W * 4), rgb(reflected, wet + 200 * W * 4));
+		settings.preview = HdExtendedConfig.Preview.REFLECTIONS;
+		ByteBuffer hits = measure("ssr-mask", reference, true);
+		assertTrue((hits.get(wet) & 255) > 0);
+		assertEquals(0, rgb(hits, dry));
+		settings.preview = HdExtendedConfig.Preview.NORMAL;
+		settings.gi = 35;
+		settings.ao = 40;
+		measure("lighting", reference, true);
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		assertEquals(GL_COLOR_ATTACHMENT0, glGetInteger(GL_READ_BUFFER));
+		settings.ssr = settings.gi = settings.ao = 0;
+		pass.prepareScene(scene, SIZE, samples, true);
+		assertEquals(GL_NONE, glGetInteger(GL_DRAW_BUFFER1));
+		assertFalse(draw(true));
+		assertEquals(GL_NO_ERROR, glGetError());
 	}
 
 	private static int rgb(ByteBuffer buffer, int k) {

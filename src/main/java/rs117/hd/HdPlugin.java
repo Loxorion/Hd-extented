@@ -183,6 +183,7 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 	public static final int TEXTURE_UNIT_NEBULA_MAP = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_SCENE_PRESENTATION = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 	public static final int TEXTURE_UNIT_SCENE_DEPTH = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
+	public static final int TEXTURE_UNIT_SCENE_WATER = GL_TEXTURE0 + TEXTURE_UNIT_COUNT++;
 
 	public static int MAX_IMAGE_UNITS;
 	public static int IMAGE_UNIT_COUNT = 0;
@@ -1537,6 +1538,11 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		rboSceneResolveColor = 0;
 	}
 
+	public void prepareSceneEffect() {
+		if (scenePresentationEffect != null)
+			scenePresentationEffect.prepareScene(fboScene, sceneResolution, msaaSamples, !orthographicProjection);
+	}
+
 	/** Presents the scene, optionally through an add-on, before the interface is drawn. */
 	public void presentScene(boolean clearOutsideViewport) {
 		int targetFramebuffer = awtContext.getFramebuffer(false);
@@ -1549,7 +1555,7 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		int filter = config.sceneScalingMode().glFilter;
 		if (scenePresentationEffect != null && scenePresentationEffect.draw(
 			fboScene, sceneColorFormat, sceneResolution, sceneViewport, targetFramebuffer, vaoTri,
-			filter, renderer instanceof ZoneRenderer && !orthographicProjection, invViewProjMatrix, cameraPosition))
+			filter, renderer instanceof ZoneRenderer && !orthographicProjection, invViewProjMatrix, viewProjMatrix, cameraPosition))
 			return;
 
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, fboScene);

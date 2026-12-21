@@ -982,6 +982,7 @@ public class ZoneRenderer implements Renderer {
 		renderState.apply();
 
 		skyRenderer.clear(shouldRenderVanillaSkybox);
+		plugin.prepareSceneEffect();
 
 		frameTimer.begin(Timer.RENDER_SCENE_AND_SKY);
 

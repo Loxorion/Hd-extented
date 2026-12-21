@@ -12,8 +12,8 @@ import rs117.hd.api.ScenePresentationHost;
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "Scene detail, local contrast, bloom and contact shadows for 117 HD",
-	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom" },
+	description = "GTAO, indirect lighting, water reflections and scene detail for 117 HD",
+	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr" },
 	enabledByDefault = false
 )
 @PluginDependency(HdPlugin.class)

@@ -72,7 +72,10 @@ in FragmentData {
     vec3 normal;
 } IN;
 
-out vec4 FragColor;
+layout(location = 0) out vec4 FragColor;
+#if !LEGACY_RENDERER
+    layout(location = 1) out vec4 waterCoverage;
+#endif
 
 vec2 worldUvs(float scale) {
     return -(uboGlobal.sceneBase + IN.position.xz) / (128 * scale);
@@ -100,6 +103,9 @@ vec2 worldUvs(float scale) {
 #include <utils/water.glsl>
 
 void main() {
+    #if !LEGACY_RENDERER
+        waterCoverage = vec4(0, 0, 0, 1);
+    #endif
     bool isTerrain = (fTerrainData[0] & 1) != 0;
     bool isSquashed = isWorldViewSquashed(fWorldViewId);
     #if LEGACY_BOAT_SILHOUETTES
@@ -613,5 +619,10 @@ void main() {
     outputColor.rgb = applyColorAdjustments(outputColor.rgb);
     outputColor.rgb = applyOutputCorrection(outputColor.rgb);
 
+    #if !LEGACY_RENDERER
+        // Extra R8 attachment only when requested. Opaque geometry clears
+        // coverage, translucent foreground objects attenuate it.
+        waterCoverage = isWater ? vec4(1) : vec4(0, 0, 0, outputColor.a);
+    #endif
     FragColor = outputColor;
 }

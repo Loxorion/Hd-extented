@@ -14,6 +14,12 @@ const int DIFFERENCE = 2;
 const int OCCLUSION = 3;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 uniform float contactOcclusion;
+uniform float indirectLight;
+uniform float waterReflections;
+uniform sampler2D waterCoverage;
+uniform mat4 viewProjection;
+const int INDIRECT = 4;
+const int REFLECTIONS = 5;
 uniform mat4 inverseViewProjection;
 uniform vec3 cameraPosition;
 
@@ -56,60 +62,145 @@ vec3 surfaceTangent(ivec2 pixel, ivec2 direction, vec3 center) {
     return dot(a, a) < dot(b, b) ? a : b;
 }
 
-float sceneOcclusion() {
-    ivec2 size = textureSize(sceneDepth, 0);
-    ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - ivec2(1));
-    vec3 center;
-    if (!worldPosition(pixel, center))
-        return 0.0;
+// Cosine-weighted visibility integral over one side of a projected slice.
+// n is the signed angle of the projected normal, h the visible horizon.
+float arc(float n, float h) {
+    return 0.25 * (cos(n) - cos(2.0 * h - n) + 2.0 * h * sin(n));
+}
 
-    vec3 tangentX = surfaceTangent(pixel, ivec2(1, 0), center);
-    vec3 tangentY = surfaceTangent(pixel, ivec2(0, 1), center);
-    vec3 normal = cross(tangentX, tangentY);
-    float normalLength = length(normal);
-    if (normalLength < 1e-5)
-        return 0.0;
-    normal /= normalLength;
-    if (dot(normal, cameraPosition - center) < 0.0)
+void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out vec3 bounce) {
+    shadow = 0.0;
+    bounce = vec3(0.0);
+    vec3 dx = surfaceTangent(pixel, ivec2(1, 0), center);
+    vec3 dy = surfaceTangent(pixel, ivec2(0, 1), center);
+    vec3 normal = cross(dx, dy);
+    if (length(normal) < 1e-5)
+        return;
+    normal = normalize(normal);
+    if (dot(normal, view) < 0.0)
         normal = -normal;
 
-    // OSRS tiles are 128 world units wide. Keep the shading radius below a tile.
-    const float radius = 96.0;
-    float worldUnitsPerPixel = max(length(tangentX), length(tangentY));
-    if (worldUnitsPerPixel > radius * 0.5)
-        return 0.0;
-    float pixelRadius = clamp(radius / max(worldUnitsPerPixel, 1.0), 2.0, 24.0);
+    // Each slice is the plane through the view ray and a screen direction.
+    // Normalize against the same unoccluded slice to keep slopes neutral.
+    const float HALF_PI = 1.570796327;
+    const float radius = 128.0;
+    const vec2 axes[4] = vec2[4](vec2(1, 0), vec2(0.707107), vec2(0, 1), vec2(-0.707107, 0.707107));
+    float weight = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 axis = axes[i];
+        vec3 tangent = axis.x * dx + axis.y * dy;
+        vec3 across = tangent - view * dot(tangent, view);
+        if (length(across) < 1e-5)
+            continue;
+        across = normalize(across);
+        vec2 projected = vec2(dot(normal, view), dot(normal, across));
+        float magnitude = length(projected);
+        if (magnitude < 1e-4)
+            continue;
+        float angle = atan(projected.y, projected.x);
+        float reach = clamp(radius / max(1.0, length(tangent)), 3.0, 48.0);
 
-    const vec2 directions[8] = vec2[8](
-        vec2(1.0, 0.0), vec2(0.7071, 0.7071), vec2(0.0, 1.0), vec2(-0.7071, 0.7071),
-        vec2(-1.0, 0.0), vec2(-0.7071, -0.7071), vec2(0.0, -1.0), vec2(0.7071, -0.7071)
-    );
-
-    // Search near the contact as well as farther out. Keep only the most
-    // occluding point per direction to avoid counting the same wall twice.
-    float occlusion = 0.0;
-    for (int i = 0; i < 8; ++i) {
-        float horizon = 0.0;
-        for (int j = 0; j < 2; ++j) {
-            float fraction = j == 0 ? 0.18 : 0.57;
-            float sampleRadius = max(1.0, pixelRadius * (fraction + float(i % 2) * 0.16));
-            ivec2 offset = ivec2(round(directions[i] * sampleRadius));
-            vec3 samplePosition;
-            if (!worldPosition(pixel + offset, samplePosition))
+        for (int side = -1; side <= 1; side += 2) {
+            float n = angle * float(side);
+            float limit = HALF_PI + n;
+            float closestCos = cos(limit);
+            ivec2 source = pixel;
+            for (int j = 0; j < 3; ++j) {
+                float t = (float(j) + 0.65) / 3.0;
+                float stride = max(1.0, reach * t * t);
+                ivec2 q = pixel + ivec2(round(axis * float(side) * stride));
+                vec3 p;
+                if (!worldPosition(q, p))
+                    continue;
+                vec3 delta = p - center;
+                float d = length(delta);
+                if (d < 0.3 || d >= radius)
+                    continue;
+                vec3 ray = delta / d;
+                // Reject near-coplanar samples and geometry behind the surface.
+                if (dot(ray, normal) <= 0.045)
+                    continue;
+                float attenuate = 1.0 - smoothstep(radius * 0.25, radius, d);
+                float candidate = mix(cos(limit), dot(ray, view), attenuate);
+                if (candidate > closestCos) {
+                    closestCos = candidate;
+                    source = q;
+                }
+            }
+            float openArc = arc(n, limit) * magnitude;
+            weight += openArc;
+            if (source == pixel)
                 continue;
-
-            vec3 delta = samplePosition - center;
-            float distance = length(delta);
-            if (distance < 0.25 || distance >= radius)
-                continue;
-
-            float aboveSurface = max(0.0, dot(normal, delta / distance) - 0.10);
-            float falloff = 1.0 - smoothstep(radius * 0.30, radius, distance);
-            horizon = max(horizon, aboveSurface * falloff);
+            float horizon = acos(clamp(closestCos, -1.0, 1.0));
+            float blocked = clamp(openArc - magnitude * arc(n, horizon), 0.0, openArc);
+            shadow += blocked;
+            if (indirectLight > 0.0) {
+                // One diffuse bounce from the visible part of the occluder.
+                vec3 radiance = texelFetch(sceneColor, source, 0).rgb;
+                bounce += blocked * radiance * radiance;
+            }
         }
-        occlusion += horizon;
     }
-    return min(0.78, occlusion * 0.25);
+    shadow = clamp(shadow / max(weight, 0.001), 0.0, 0.85);
+    bounce /= max(weight, 0.001);
+}
+
+// Positive separation means the reflected ray has gone behind visible geometry.
+bool depthGap(vec3 point, out vec2 uv, out float gap) {
+    vec4 clip = viewProjection * vec4(point, 1.0);
+    if (clip.w <= 0.0)
+        return false;
+    uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (any(lessThanEqual(uv, vec2(0))) || any(greaterThanEqual(uv, vec2(1))))
+        return false;
+    vec3 visible;
+    if (!worldPosition(ivec2(uv * vec2(textureSize(sceneDepth, 0))), visible))
+        return false;
+    gap = dot(point - visible, normalize(point - cameraPosition));
+    return true;
+}
+
+vec4 traceWater(vec3 center, vec3 view, float coverage) {
+    // In 117 HD world space Y increases downwards. Reflect around the water
+    // plane and keep the base shader's wave detail and sky for misses.
+    vec3 up = vec3(0, -1, 0);
+    float facing = dot(view, up);
+    if (coverage < 0.01 || facing <= 0.025)
+        return vec4(0.0);
+    vec3 ray = reflect(-view, up);
+    vec3 start = center + up * 2.0;
+    float previous = 0.0;
+    for (int i = 1; i <= 28; ++i) {
+        float travel = 4.0 * float(i) + 2.0 * float(i * i);
+        vec2 uv;
+        float gap;
+        if (!depthGap(start + travel * ray, uv, gap))
+            break;
+        if (gap < 0.0) {
+            previous = travel;
+            continue;
+        }
+        if (previous <= 0.0)
+            break;
+        float hi = travel;
+        for (int j = 0; j < 5; ++j) {
+            float mid = 0.5 * (previous + hi);
+            if (!depthGap(start + mid * ray, uv, gap))
+                return vec4(0.0);
+            if (gap < 0.0)
+                previous = mid;
+            else
+                hi = mid;
+        }
+        if (!depthGap(start + hi * ray, uv, gap) || abs(gap) > 15.0 ||
+            textureLod(waterCoverage, uv, 0.0).r > 0.5)
+            break;
+        vec2 border = min(uv, 1.0 - uv);
+        float fade = smoothstep(0.0, 0.06, min(border.x, border.y)) * (1.0 - smoothstep(960.0, 1680.0, hi));
+        float fresnel = 0.22 + 0.68 * pow(1.0 - facing, 3.0);
+        return vec4(textureLod(sceneColor, uv, 0.0).rgb, coverage * fade * fresnel);
+    }
+    return vec4(0.0);
 }
 
 vec4 scene(vec2 uv) {
@@ -161,8 +252,33 @@ void main() {
     }
 
     float shadow = 0.0;
-    if (contactOcclusion > 0.0)
-        shadow = sceneOcclusion() * contactOcclusion;
+    vec3 bounce = vec3(0.0);
+    vec4 reflection = vec4(0.0);
+    if (contactOcclusion + indirectLight + waterReflections > 0.0) {
+        ivec2 size = textureSize(sceneDepth, 0);
+        ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
+        vec3 world;
+        if (worldPosition(pixel, world)) {
+            vec3 view = normalize(cameraPosition - world);
+            if (contactOcclusion + indirectLight > 0.0) {
+                gatherLighting(pixel, world, view, shadow, bounce);
+                shadow *= contactOcclusion;
+                // Approximate receiver albedo from the resolved color. Keep
+                // the added energy in linear space until the final blend.
+                bounce *= indirectLight * (0.10 + 0.75 * center.rgb);
+            }
+            if (waterReflections > 0.0)
+                reflection = traceWater(world, view, texelFetch(waterCoverage, pixel, 0).r);
+        }
+    }
+    if (preview == INDIRECT) {
+        FragColor = vec4(sqrt(bounce), center.a);
+        return;
+    }
+    if (preview == REFLECTIONS) {
+        FragColor = vec4(reflection.rgb * reflection.a * waterReflections, center.a);
+        return;
+    }
     if (preview == OCCLUSION) {
         FragColor = vec4(vec3(1.0 - shadow), center.a);
         return;
@@ -193,6 +309,10 @@ void main() {
         result *= 1.0 - shadow;
     }
     result = clamp(result, 0.0, 1.0);
+    if (indirectLight > 0.0)
+        result = sqrt(result * result + bounce * (1.0 - result * result));
+    if (reflection.a > 0.0)
+        result = mix(result, reflection.rgb, reflection.a * waterReflections);
     if (preview == DIFFERENCE)
         result = min(vec3(1.0), abs(result - center.rgb) * 5.0);
     FragColor = vec4(result, center.a);

@@ -28,7 +28,7 @@ public class CompanionBridgeTest {
 			.filter(java.util.Objects::nonNull)
 			.map(ConfigItem::keyName)
 			.collect(java.util.stream.Collectors.toSet());
-		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview"), keys);
+		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections"), keys);
 		HdExtendedConfig defaults = new HdExtendedConfig() {};
 		Assert.assertEquals(HdExtendedConfig.Preview.NORMAL, defaults.preview());
 		Assert.assertTrue(defaults.clarity() > 0);

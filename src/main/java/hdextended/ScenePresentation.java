@@ -10,12 +10,15 @@ import rs117.hd.utils.ResourcePath;
 
 import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_PRESENTATION;
 import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_DEPTH;
+import static rs117.hd.HdPlugin.TEXTURE_UNIT_SCENE_WATER;
+import static hdextended.HdExtendedConfig.Preview;
 import static org.lwjgl.opengl.GL33C.*;
 
 /** Owns the GPU-resident, single-sample scene image used before UI composition. */
 @Slf4j
 public class ScenePresentation implements ScenePresentationEffect {
 	private final HdExtendedConfig config;
+	private final WaterMask water = new WaterMask();
 	private final PresentationProgram program = new PresentationProgram();
 	private int framebuffer;
 	private int colorTexture;
@@ -45,6 +48,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override
 	public void destroyTarget() {
+		water.destroy();
 		releaseTarget();
 		targetUnavailable = false;
 		depthUnavailable = false;
@@ -117,7 +121,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		if (status == GL_FRAMEBUFFER_COMPLETE && error == GL_NO_ERROR)
 			return true;
 
-		log.warn("HD Extended depth target unavailable (framebuffer {}, OpenGL error {}). Contact occlusion disabled for this scene.", status, error);
+		log.warn("HD Extended depth target unavailable (framebuffer {}, OpenGL error {}). Depth effects disabled for this scene.", status, error);
 		releaseDepth();
 		depthUnavailable = true;
 		return false;
@@ -132,19 +136,33 @@ public class ScenePresentation implements ScenePresentationEffect {
 		depthTexture = 0;
 	}
 
+	@Override
+	public void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective) {
+		Preview mode = config.preview();
+		boolean wantsWater = mode != Preview.OCCLUSION && mode != Preview.INDIRECT && config.waterReflections() > 0;
+		water.prepare(sceneFramebuffer, resolution, samples,
+			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
+	}
+
 	/** Resolves the scene and draws it to the canvas without touching the interface texture. */
 	@Override
 	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
-		float[] inverseViewProjection, float[] cameraPosition) {
-		HdExtendedConfig.Preview preview = config.preview();
-		boolean aoOnly = preview == HdExtendedConfig.Preview.OCCLUSION;
-		int sharpness = aoOnly ? 0 : percent(config.extendedSharpness());
-		int clarity = aoOnly ? 0 : percent(config.clarity());
-		int bloom = aoOnly ? 0 : percent(config.bloom());
-		int contactOcclusion = hasSceneDepth ? percent(config.extendedContactOcclusion()) : 0;
+		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition) {
+		Preview preview = config.preview();
+		boolean isolate = preview == Preview.OCCLUSION || preview == Preview.INDIRECT || preview == Preview.REFLECTIONS;
+		int sharpness = isolate ? 0 : percent(config.extendedSharpness());
+		int clarity = isolate ? 0 : percent(config.clarity());
+		int bloom = isolate ? 0 : percent(config.bloom());
+		int contactOcclusion = hasSceneDepth && (!isolate || preview == Preview.OCCLUSION)
+			? percent(config.extendedContactOcclusion()) : 0;
+		int indirect = hasSceneDepth && (!isolate || preview == Preview.INDIRECT)
+			? percent(config.indirectLight()) : 0;
+		int reflections = hasSceneDepth && water.ready() && (!isolate || preview == Preview.REFLECTIONS)
+			? percent(config.waterReflections()) : 0;
+		boolean needsDepth = contactOcclusion + indirect + reflections > 0;
 		boolean colorEffects = sharpness + clarity + bloom > 0;
-		if (!colorEffects && contactOcclusion == 0 && (aoOnly || preview == HdExtendedConfig.Preview.NORMAL)) {
+		if (!colorEffects && !needsDepth && (isolate || preview == Preview.NORMAL)) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
 			return false;
@@ -161,11 +179,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		}
 		if (!ensureTarget(format, resolution))
 			return false;
-		if (contactOcclusion <= 0) {
+		if (!needsDepth) {
 			releaseDepth();
 			depthUnavailable = false;
 		}
-		boolean useDepth = contactOcclusion > 0 && ensureDepth(resolution);
+		boolean useDepth = needsDepth && ensureDepth(resolution);
 		// Resolve multisampling and keep the scene at its internal render resolution.
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, sceneFramebuffer);
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
@@ -183,13 +201,18 @@ public class ScenePresentation implements ScenePresentationEffect {
 				0, 0, resolution[0], resolution[1], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 			int error = glGetError();
 			if (error != GL_NO_ERROR) {
-				log.warn("HD Extended depth resolve failed (OpenGL error {}). Contact occlusion disabled for this scene.", error);
+				log.warn("HD Extended depth resolve failed (OpenGL error {}). Depth effects disabled for this scene.", error);
 				releaseDepth();
 				depthUnavailable = true;
 				useDepth = false;
 			}
 		}
-		if (!colorEffects && !useDepth && (aoOnly || preview == HdExtendedConfig.Preview.NORMAL))
+		if (reflections > 0 && (!useDepth || !water.resolve(resolution))) {
+			reflections = 0;
+			if (preview == Preview.REFLECTIONS)
+				return false;
+		}
+		if (!colorEffects && !useDepth && (isolate || preview == Preview.NORMAL))
 			return false;
 
 		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
@@ -217,11 +240,14 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.bloom.set(bloom / 100f);
 		program.preview.set(preview.ordinal());
 		program.pixelated.set(filter == GL_NEAREST);
+		program.indirect.set(useDepth ? indirect / 100f : 0f);
+		program.reflections.set(reflections / 100f);
 		program.contactOcclusion.set(useDepth ? contactOcclusion / 100f : 0f);
 		if (useDepth) {
 			glActiveTexture(TEXTURE_UNIT_SCENE_DEPTH);
 			glBindTexture(GL_TEXTURE_2D, depthTexture);
 			program.inverseViewProjection.set(inverseViewProjection);
+			program.viewProjection.set(viewProjection);
 			program.cameraPosition.set(cameraPosition);
 		}
 		glBindVertexArray(fullscreenVao);
@@ -236,10 +262,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 			return false;
 		}
 		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
-			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0);
+			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0)
+			| ((long) indirect << 41) | ((long) reflections << 48);
 		if (settings != lastSettings) {
-			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, occlusion={}, depth={}",
-				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, useDepth);
+			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}",
+				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth);
 			lastSettings = settings;
 		}
 		return true;
@@ -251,6 +278,10 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	private static class PresentationProgram extends ShaderProgram {
 		private final UniformTexture sceneColor = addUniformTexture("sceneColor");
+		private final UniformTexture waterCoverage = addUniformTexture("waterCoverage");
+		private final Uniform1f indirect = addUniform1f("indirectLight");
+		private final Uniform1f reflections = addUniform1f("waterReflections");
+		private final UniformMat4 viewProjection = addUniformMat4("viewProjection");
 		private final UniformTexture sceneDepth = addUniformTexture("sceneDepth");
 		private final UniformBool pixelated = addUniformBool("pixelated");
 		private final Uniform1i preview = addUniform1i("preview");
@@ -271,6 +302,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		protected void initialize() {
 			sceneColor.set(TEXTURE_UNIT_SCENE_PRESENTATION);
 			sceneDepth.set(TEXTURE_UNIT_SCENE_DEPTH);
+			waterCoverage.set(TEXTURE_UNIT_SCENE_WATER);
 		}
 	}
 }

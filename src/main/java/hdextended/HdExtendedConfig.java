@@ -12,7 +12,9 @@ public interface HdExtendedConfig extends Config {
 		NORMAL("Normal"),
 		SPLIT("Comparar"),
 		DIFFERENCE("Diferença"),
-		OCCLUSION("Só oclusão");
+		OCCLUSION("GTAO"),
+		INDIRECT("Luz indireta"),
+		REFLECTIONS("Reflexos");
 
 		private final String label;
 
@@ -29,7 +31,7 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(
 		keyName = "preview",
 		name = "Visualização",
-		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. Só oclusão mostra as sombras de contato.",
+		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. GTAO, Luz indireta e Reflexos isolam cada efeito.",
 		position = 0
 	)
 	default Preview preview() {
@@ -76,11 +78,35 @@ public interface HdExtendedConfig extends Config {
 	@Units(Units.PERCENT)
 	@ConfigItem(
 		keyName = "extendedContactOcclusion",
-		name = "Oclusão",
+		name = "GTAO",
 		description = "Escurece encontros de superfícies próximas. Requer o renderizador moderno do 117 HD em perspectiva.",
 		position = 4
 	)
 	default int extendedContactOcclusion() {
 		return 40;
+	}
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "indirectLight",
+		name = "Luz indireta",
+		description = "SSGI estima a luz refletida por superfícies vizinhas visíveis na tela. Requer profundidade.",
+		position = 5
+	)
+	default int indirectLight() {
+		return 35;
+	}
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(
+		keyName = "waterReflections",
+		name = "Reflexos na água",
+		description = "SSR reflete objetos visíveis na água do 117 HD. Requer o renderizador moderno em perspectiva.",
+		position = 6
+	)
+	default int waterReflections() {
+		return 45;
 	}
 }
