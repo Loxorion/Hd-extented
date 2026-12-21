@@ -289,6 +289,7 @@ public final class PresentationGpuCheck {
 			checkWater();
 			checkMaterial();
 			checkPond();
+			checkRefractionOcclusion();
 			checkMist();
 			checkHorizon();
 		} finally {
@@ -562,6 +563,21 @@ public final class PresentationGpuCheck {
 	// A flat lake viewed at a shallow angle, with a small foreground
 	// silhouette, a deep uniform bed and a contrasting bank 28 tiles away.
 	private void pond(float time) {
+		pond(time, 160, true);
+	}
+
+	private void silhouette() {
+		for (int y = -11; y <= 11; ++y) {
+			int span = (int) (23 * Math.sqrt(1 - y * y / 144.0));
+			glScissor(W / 2 - span, 80 + y, 2 * span, 1);
+			glClearDepth(.5 + 50.0 / 1090);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ .96f, .90f, .65f, 1 });
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 0, 0, 0, 1 });
+		}
+	}
+
+	private void pond(float time, int depth, boolean actor) {
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);
 		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 3200 * 128, 3200 * 128, time,
 			new float[]{ 0.6f, -0.6f, 0.53f });
@@ -570,12 +586,13 @@ public final class PresentationGpuCheck {
 		glClearBufferfv(GL_COLOR, 0, new float[]{ .29f, .26f, .17f, 1 });
 		glEnable(GL_SCISSOR_TEST);
 		for (int y = 0; y < 200; ++y) {
-			double z = 560.0 * H / (H * .5 - y - .5);
+			double z = (400.0 + depth) * H / (H * .5 - y - .5);
 			glScissor(0, y, W, 1);
 			glClearDepth(.5 + 50.0 / z);
 			glClear(GL_DEPTH_BUFFER_BIT);
 			glClearBufferfv(GL_COLOR, 0, new float[]{ .16f, .31f, .36f, 1 });
 		}
+		if (actor) silhouette();
 		glDisable(GL_SCISSOR_TEST);
 		pass.captureBeforeWater(scene, GL_RGBA8, SIZE);
 		glEnable(GL_SCISSOR_TEST);
@@ -587,14 +604,7 @@ public final class PresentationGpuCheck {
 			glClearBufferfv(GL_COLOR, 0, new float[]{ .42f, .69f, .82f, 1 });
 			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
 		}
-		for (int y = -11; y <= 11; ++y) {
-			int span = (int) (23 * Math.sqrt(1 - y * y / 144.0));
-			glScissor(W / 2 - span, 80 + y, 2 * span, 1);
-			glClearDepth(.5 + 50.0 / 1090);
-			glClear(GL_DEPTH_BUFFER_BIT);
-			glClearBufferfv(GL_COLOR, 0, new float[]{ .96f, .90f, .65f, 1 });
-			glClearBufferfv(GL_COLOR, 1, new float[]{ 0, 0, 0, 1 });
-		}
+		if (actor) silhouette();
 		glDisable(GL_SCISSOR_TEST);
 	}
 
@@ -656,6 +666,48 @@ public final class PresentationGpuCheck {
 		}
 		settings.water = settings.ssr = settings.foam = 0;
 		assertFalse(draw(true));
+	}
+
+	// Compare with and without a floating object over the exact same bed.
+	// Reflection belongs below it. The water behind it should not brighten.
+	private void checkRefractionOcclusion() throws Exception {
+		settings.water = 100;
+		settings.waves = 55;
+		for (String label : new String[]{"planar", "traced", "combined"}) {
+			settings.trace = !label.equals("planar");
+			boolean combined = label.equals("combined");
+			if (combined) {
+				settings.ssr = 80;
+				settings.foam = 55;
+				settings.ao = 26;
+				settings.gi = 50;
+			}
+			pond(.25f, 80, false);
+			ByteBuffer clear = measure("clear-" + label, original(), true);
+			pond(.25f, 80, true);
+			ByteBuffer source = original();
+			ByteBuffer occluded = measure("occluded-" + label, source, true);
+			int peak = 0, changed = 0;
+			// Leave room for real contact shadows when lighting is enabled.
+			for (int y = combined ? 100 : 92; y < 156; ++y) for (int x = W/2 - 45; x < W/2 + 45; ++x) {
+				int k = (y * W + x) * 4;
+				int delta = 0;
+				for (int c = 0; c < 3; c++)
+					delta = Math.max(delta, Math.abs((clear.get(k+c) & 255) - (occluded.get(k+c) & 255)));
+				if (delta > 4) changed++;
+				peak = Math.max(peak, delta);
+			}
+			System.out.printf("Pond %s: bright trail pixels=%d, max delta=%d%n", label, changed, peak);
+			int center = (80 * W + W / 2) * 4;
+			assertEquals("no projected bright silhouette on a uniform bed", 0, changed);
+			if (!combined) {
+				assertEquals(rgb(source, center), rgb(occluded, center));
+			} else {
+				int below = (62 * W + W / 2) * 4;
+				assertNotEquals("the reflection under the object remains", rgb(clear, below), rgb(occluded, below));
+			}
+		}
+		settings.water = settings.foam = settings.ssr = settings.ao = settings.gi = 0;
 	}
 
 	private static int rgb(ByteBuffer buffer, int k) {

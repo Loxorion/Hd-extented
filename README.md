@@ -1,4 +1,4 @@
-# HD Extended 0.8.1
+# HD Extended 0.8.2
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.8.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.8.2**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -129,6 +129,8 @@ Com o renderizador moderno do **117 HD** em perspectiva, abra **HD Extended → 
 
 A partir da v0.8.1, a espuma adicional exige um fundo raso visível. Um animal, uma pilastra ou outro objeto em água profunda deixa de gerar espuma só por interromper a superfície. Sem uma leitura válida do fundo, a espuma do 117 HD continua visível. Ao longe, as ondas mais finas perdem intensidade gradualmente. A busca dos reflexos ignora a água que reflete a própria superfície e preserva os reflexos curtos junto à margem.
 
+Na v0.8.2, a intensidade da luz que atravessa a água depende da profundidade local. Quando um animal ou objeto esconde a amostra refratada do fundo, o complemento usa a cor do fundo visível no próprio pixel. Isso evita que uma faixa atrás do animal clareie quando a refração perde a amostra. O reflexo abaixo dele continua ativo.
+
 Para conferir a correção, mantenha a câmera baixa e enquadre um animal nadando e a margem oposta. Em **Comparar**, observe se há um contorno ao alternar **Espuma** de 0% a 100%. Depois confira a margem em movimento com **Reflexos SSR** ligado e desligado. Para isolar o efeito da interpolação, faça a primeira comparação com o processamento externo desativado.
 
 Teste primeiro em **Comparar**, com um rio atravessando o centro da tela. Zere **Reflexos SSR** para examinar a transparência e as ondas. Alterne **Traçar refração** perto de pedras submersas ou de uma margem inclinada. Para avaliar os reflexos, aumente o controle e abaixe a câmera até enquadrar a ponte e a água.
@@ -179,8 +181,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.8.1.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.8.1.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.8.2.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.8.2.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

@@ -125,12 +125,14 @@ float refractedBed(vec3 point, vec3 ray, float thickness, inout vec3 bed) {
         return 0.0;
     }
     vec2 border = min(uv, 1.0 - uv);
-    float visibility = smoothstep(0.0, 0.04, min(border.x, border.y));
-    visibility *= 1.0 - smoothstep(55.0, 160.0, thickness);
-    if (!traceBed)
-        visibility *= 1.0 - smoothstep(10.0, 70.0, abs(hit.y - point.y - thickness));
+    float confidence = smoothstep(0.0, 0.04, min(border.x, border.y));
+    confidence *= smoothstep(0.90, 1.0, textureLod(waterCoverage, uv, 0.0).r);
+    if (traceBed)
+        confidence *= 1.0 - smoothstep(2.0, 4.0, abs(gap));
+    else
+        confidence *= 1.0 - smoothstep(10.0, 70.0, abs(hit.y - point.y - thickness));
     bed = textureLod(bedColor, uv, 0.0).rgb;
-    return visibility;
+    return confidence;
 }
 
 // Trace the transmitted ray against the opaque scene. Reject above-water
@@ -142,7 +144,16 @@ vec3 shadeWater(vec3 base, vec2 sampleUv, vec3 point, vec3 view, vec3 normal, fl
     vec3 transmitted = refract(-view, normal, 1.0 / 1.333);
     vec3 bed = base;
     float detail = 1.0 - smoothstep(4.0, 26.0, footprint);
-    float visibility = valid && detail > 0.0 ? detail * refractedBed(point, transmitted, thickness, bed) : 0.0;
+    // Visibility belongs to the water column, not the success of a screen
+    // space ray. An actor can hide the displaced sample without changing the
+    // water behind it. Fall back to the bed directly below this screen pixel
+    // with identical absorption and caustics, never the brighter surface.
+    float visibility = valid ? detail * (1.0 - smoothstep(55.0, 160.0, thickness)) : 0.0;
+    if (visibility > 0.0) {
+        vec3 localBed = textureLod(bedColor, sampleUv, 0.0).rgb;
+        float confidence = refractedBed(point, transmitted, thickness, bed);
+        bed = mix(localBed, bed, confidence);
+    }
 
     vec2 p = (point.xz + worldOrigin) / 128.0;
     float t = waterParams.z;
