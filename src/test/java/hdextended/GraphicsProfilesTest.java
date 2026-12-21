@@ -27,6 +27,29 @@ public class GraphicsProfilesTest {
 		assertEquals(props.getProperty("version"), HdExtendedConfig.VERSION);
 	}
 
+	@Test public void presetsAndScaleLimits() {
+		for (var template : RenderPreset.values()) {
+			if (template == RenderPreset.CUSTOM) continue;
+			var manager = mock(ConfigManager.class);
+			var values = template.settings();
+			assertEquals(template, RenderPreset.matching(values));
+			assertFalse(values.containsKey("hdextended.externalEnabled"));
+			assertFalse(values.containsKey("hdextended.frameGeneration"));
+			assertFalse(values.containsKey("hdextended.language"));
+			profiles.apply(manager, values);
+			verify(manager).setConfiguration("hdextended", "reconstruction", "OPTI_FSR");
+			var edited = new java.util.HashMap<>(values);
+			edited.put("hdextended.waves", "90");
+			assertEquals(RenderPreset.CUSTOM, RenderPreset.matching(edited));
+		}
+		assertEquals(.70f, HdExtendedConfig.RenderScale.INHERIT.factor(.70f, 1080, 100), 0f);
+		assertEquals(1f, HdExtendedConfig.RenderScale.UHD.factor(.75f, 900, 100), 0f);
+		assertEquals(1f, HdExtendedConfig.RenderScale.NATIVE.factor(.60f, 1440, 125), 0f);
+		assertEquals(1.25f, HdExtendedConfig.RenderScale.CUSTOM.factor(.60f, 1440, 125), 0f);
+		assertEquals(.5f, HdExtendedConfig.RenderScale.CUSTOM.factor(1f, 720, -3), 0f);
+		assertEquals(1.5f, HdExtendedConfig.RenderScale.CUSTOM.factor(1f, 720, 300), 0f);
+	}
+
 	@Test public void roundTrip() throws Exception {
 		var file = folder.getRoot().toPath().resolve("Água.json");
 		profiles.save(file, false);
@@ -38,6 +61,11 @@ public class GraphicsProfilesTest {
 		assertTrue(loaded.size() > 60);
 		assertFalse(loaded.keySet().stream().anyMatch(k -> k.matches(".*(language|externalEnabled|externalAutoStart|[lL]atitude|[lL]ongitude|LatLon|assword).*")));
 		profiles.save(file, true);
+		assertEquals(loaded, profiles.read(file));
+		String json = Files.readString(file);
+		Files.writeString(file, json.replace("\"X4\"", "\"X8\""));
+		assertEquals("X8", profiles.read(file).get("hdextended.frameGeneration"));
+		Files.writeString(file, json.replace("\"settings\": {", "\"settings\": {\"hdextended.externalFps\":\"false\","));
 		assertEquals(loaded, profiles.read(file));
 	}
 

@@ -25,6 +25,7 @@ public class GraphicsPanelTest {
 	// Exercise RuneLite's pinned ConfigPanel without starting a client or using a live profile.
 	private Container buildPanel() throws ReflectiveOperationException {
 		when(settings.getConfigDescriptor(config)).thenCallRealMethod();
+		when(settings.getConfiguration("hdextended", "renderScale")).thenReturn("INHERIT");
 		when(settings.getConfiguration("hdextended", "preview")).thenReturn("NORMAL");
 		when(settings.getConfiguration("hdextended", "frameGeneration")).thenReturn("OFF");
 		when(settings.getConfiguration("hdextended", "reconstruction")).thenReturn("STANDARD");
@@ -92,7 +93,7 @@ public class GraphicsPanelTest {
 				verify(settings).setConfiguration("hdextended", "language", "PORTUGUESE");
 			});
 			SwingUtilities.invokeAndWait(() -> {
-				check("Idioma", "Água", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Mostrar FPS");
+				check("Idioma", "Água", "Predefinição", "Escala", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
@@ -101,7 +102,7 @@ public class GraphicsPanelTest {
 				check("Idioma", "Água", "Salvar", "Voltar");
 				findLanguage(nativePanel).setSelectedItem(Language.ENGLISH);
 			});
-			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Save", "Sharpness", "Show output FPS"));
+			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Preset", "Scale", "Save", "Sharpness", "Adaptive multiplier"));
 		} finally {
 			SwingUtilities.invokeAndWait(view::close);
 		}

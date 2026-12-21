@@ -53,8 +53,13 @@ final class GraphicsProfiles {
 	}
 
 	Map<String, String> snapshot() {
+		return snapshot(fields.keySet());
+	}
+
+	Map<String, String> snapshot(Set<String> keys) {
 		Map<String, String> result = new TreeMap<>();
 		for (var entry : fields.entrySet()) {
+			if (!keys.contains(entry.getKey())) continue;
 			Method method = entry.getValue();
 			try {
 				Object value = method.invoke(method.getDeclaringClass() == HdExtendedConfig.class ? extended : hd);
@@ -131,13 +136,15 @@ final class GraphicsProfiles {
 			in.endObject();
 			if (!format || in.peek() != JsonToken.END_DOCUMENT) throw new IOException("Invalid profile");
 		}
+		// Version 0.7.0 exported this retired display preference.
+		values.remove("hdextended.externalFps");
 		validate(values);
 		return values;
 	}
 
 	void apply(ConfigManager manager, Map<String, String> values) {
 		validate(values);
-		var current = snapshot();
+		var current = snapshot(values.keySet());
 		var undo = new LinkedHashMap<String, String>();
 		try {
 			values.forEach((name, value) -> {

@@ -27,6 +27,8 @@ public final class PresentationGpuCheck {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
 		boolean trace;
 		public boolean traceBed() { return trace; }
+		RenderScale scale = RenderScale.INHERIT;
+		public RenderScale renderScale() { return scale; }
 		Reconstruction method = Reconstruction.STANDARD;
 		public Reconstruction reconstruction() { return method; }
 		public int naturalWater() { return water; }
@@ -78,14 +80,18 @@ public final class PresentationGpuCheck {
 	}
 
 	private static int target(int samples, boolean depth) {
+		return target(samples, depth, W, H);
+	}
+
+	private static int target(int samples, boolean depth, int width, int height) {
 		int fbo = glGenFramebuffers();
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		glBindRenderbuffer(GL_RENDERBUFFER, glGenRenderbuffers());
-		glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, W, H);
+		glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width, height);
 		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, glGetInteger(GL_RENDERBUFFER_BINDING));
 		if (depth) {
 			glBindRenderbuffer(GL_RENDERBUFFER, glGenRenderbuffers());
-			glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, W, H);
+			glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, width, height);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, glGetInteger(GL_RENDERBUFFER_BINDING));
 		}
 		assertEquals(GL_FRAMEBUFFER_COMPLETE, glCheckFramebufferStatus(GL_FRAMEBUFFER));
@@ -139,6 +145,47 @@ public final class PresentationGpuCheck {
 		assertEquals(GL_NO_ERROR, glGetError());
 	}
 
+	private void checkScale(HdExtendedConfig.RenderScale mode, int sw, int sh, int w, int h) {
+		settings.scale = mode;
+		float scale = pass.renderScale(1, h);
+		assertEquals(sw, Math.round(w * scale));
+		assertEquals(sh, Math.round(h * scale));
+		pass.destroyTarget();
+		int out = target(0, false, w, h);
+		int outBuffer = glGetInteger(GL_RENDERBUFFER_BINDING);
+		int source = target(0, false, sw, sh);
+		int sourceBuffer = glGetInteger(GL_RENDERBUFFER_BINDING);
+		try {
+			glClearColor(.8f, .1f, .1f, 1f);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glEnable(GL_SCISSOR_TEST);
+			glScissor(sw / 2, 0, sw / 2, sh);
+			glClearColor(.1f, .8f, .1f, 1f);
+			glClear(GL_COLOR_BUFFER_BIT);
+			glDisable(GL_SCISSOR_TEST);
+			settings.method = HdExtendedConfig.Reconstruction.OPTI_FSR;
+			assertTrue(pass.draw(source, GL_RGBA8, new int[]{sw, sh}, new int[]{0, 0, w, h},
+				out, vao, GL_LINEAR, false, INVERSE, PROJECTION, new float[3]));
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, out);
+			ByteBuffer pixel = BufferUtils.createByteBuffer(4);
+			glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+			assertTrue((pixel.get(0) & 255) > 150 && (pixel.get(1) & 255) < 60);
+			glReadPixels(w - 2, h - 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+			assertTrue((pixel.get(1) & 255) > 150 && (pixel.get(0) & 255) < 60);
+			assertEquals(GL_NO_ERROR, glGetError());
+			System.out.printf("GPU render scale %dx%d -> %dx%d OK%n", sw, sh, w, h);
+		} finally {
+			pass.destroyTarget();
+			settings.method = HdExtendedConfig.Reconstruction.STANDARD;
+			settings.scale = HdExtendedConfig.RenderScale.INHERIT;
+			glDeleteFramebuffers(source);
+			glDeleteFramebuffers(out);
+			glDeleteRenderbuffers(sourceBuffer);
+			glDeleteRenderbuffers(outBuffer);
+			glViewport(0, 0, W, H);
+		}
+	}
+
 	private boolean requireEffect;
 
 	private void check(BufferedImage image) throws Exception {
@@ -175,6 +222,9 @@ public final class PresentationGpuCheck {
 		try {
 			assertFalse(draw(true));
 			checkReconstruction(input);
+			checkScale(HdExtendedConfig.RenderScale.HD, 1280, 720, 1920, 1080);
+			checkScale(HdExtendedConfig.RenderScale.QHD, 1920, 1080, 2560, 1440);
+			checkScale(HdExtendedConfig.RenderScale.UHD, 2560, 1440, 3840, 2160);
 			settings.sharp = 20;
 			measure("sharp20", input, false);
 			settings.sharp = 100;

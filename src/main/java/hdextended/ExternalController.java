@@ -36,7 +36,7 @@ final class ExternalController implements AutoCloseable {
 
 	static byte[] packet(HdExtendedConfig config, boolean loggedIn) {
 		int flags = (config.externalEnabled() ? 1 : 0) | (config.adaptiveFrames() ? 2 : 0)
-			| (config.externalNeural() ? 4 : 0) | (config.externalFps() ? 8 : 0)
+			| (config.externalNeural() ? 4 : 0)
 			| (loggedIn ? 16 : 0) | (config.preview() == HdExtendedConfig.Preview.SPLIT ? 32 : 0);
 		return new byte[] { 1, (byte) flags, (byte) config.frameGeneration().factor,
 			(byte) Math.max(0, Math.min(config.neuralStrength(), 100)) };
@@ -99,10 +99,10 @@ final class ExternalController implements AutoCloseable {
 				}
 			}
 			if (!process.isAlive()) {
-				boolean clean = process.exitValue() == 0;
+				int exit = process.exitValue();
 				stop();
 				blocked = true;
-				post(clean ? "EXIT" : "ERROR");
+				post(exit == 0 ? "EXIT" : exit == 6 ? "BORDER_REQUIRED" : "ERROR");
 				return;
 			}
 			if (!Arrays.equals(state, sent)) {

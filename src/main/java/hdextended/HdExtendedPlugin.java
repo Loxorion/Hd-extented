@@ -64,10 +64,11 @@ public class HdExtendedPlugin extends Plugin {
 			return;
 		}
 		counter = new OutputCounter(client, overlays);
+		counter.start();
 		panel = new GraphicsPanel(config, settings);
 		var root = SwingUtilities.getRootPane(client.getCanvas());
 		panel.start(root == null ? null : root.getContentPane());
-		presentation = new ScenePresentation(config);
+		presentation = new ScenePresentation(config, panel::resolution);
 		host.registerScenePresentationEffect(presentation);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		display = new ExternalController(this::onDisplayEvent);
@@ -119,7 +120,7 @@ public class HdExtendedPlugin extends Plugin {
 	}
 
 	private boolean showOutput() {
-		return loggedIn && config.externalEnabled() && config.externalFps()
+		return loggedIn && config.externalEnabled()
 			&& config.frameGeneration() != HdExtendedConfig.FrameGeneration.OFF;
 	}
 
@@ -132,7 +133,11 @@ public class HdExtendedPlugin extends Plugin {
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event) {
 		if (!GROUP.equals(event.getGroup())) return;
-		if ("language".equals(event.getKey()) && panel != null) panel.refresh();
+		GraphicsPanel current = panel;
+		if (current != null) {
+			if ("language".equals(event.getKey())) current.refresh();
+			else current.settingsChanged(event.getKey());
+		}
 		refresh();
 	}
 
@@ -159,8 +164,10 @@ public class HdExtendedPlugin extends Plugin {
 			case "KEY 10":
 				settings.setConfiguration(GROUP, "externalNeural", !config.externalNeural());
 				break;
-			case "KEY 11":
-				settings.setConfiguration(GROUP, "externalFps", !config.externalFps());
+			case "BORDER_REQUIRED":
+				settings.setConfiguration(GROUP, "externalEnabled", false);
+				notifier.notify(pt() ? "O Windows não autorizou a captura sem borda. Processamento externo desligado."
+					: "Windows did not allow borderless capture. External processing disabled.");
 				break;
 			case "ERROR":
 			case "EXIT":
@@ -180,7 +187,7 @@ public class HdExtendedPlugin extends Plugin {
 		ExternalController controller = display;
 		display = null;
 		if (controller != null) controller.close();
-		if (counter != null) counter.clear();
+		if (counter != null) counter.close();
 		counter = null;
 		if (panel != null) panel.close();
 		panel = null;

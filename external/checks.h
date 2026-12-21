@@ -53,6 +53,8 @@ static void testCapture(Gpu& gpu) {
     check_hresult(DwmFlush());
     puts("Starting isolated capture");
     Capture capture(gpu,source.handle);
+    require(!capture.session.IsBorderRequired(),L"Unexpected capture border");
+    puts("Borderless session active");
     std::vector<UINT> input;
     for(int i=0;i<8;++i) {
         paint();
@@ -65,7 +67,7 @@ static void testCapture(Gpu& gpu) {
     printf("Window capture %ux%u RGB %06x\n",gpu.w,gpu.h,sample);
     require(sample==0x1baa49,L"Unexpected synthetic capture color");
     Window overlay(true,left,top,capture.width,capture.height);
-    SetWindowPos(overlay.handle,HWND_NOTOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+    require(!(GetWindowLongPtrW(overlay.handle,GWL_EXSTYLE)&WS_EX_TOPMOST),L"Unexpected topmost overlay");
     Display display(gpu,overlay.handle);
     require(WaitForSingleObject(display.ready.get(),1000)==WAIT_OBJECT_0,L"No initial presentation slot");
     check_bool(SetWindowPos(overlay.handle,HWND_BOTTOM,left,top,capture.width,capture.height,SWP_NOACTIVATE|SWP_SHOWWINDOW));
@@ -97,12 +99,12 @@ static void testCapture(Gpu& gpu) {
     upload(gpu.newer,12);
     gpu.estimateMotion();
     Texture expected=gpu.texture(gpu.w,gpu.h);
-    for(int i=1;i<=4;++i) {
+    for(int limit : {4,6,8}) for(int i=1;i<=limit;++i) {
         require(WaitForSingleObject(display.ready.get(),1000)==WAIT_OBJECT_0,L"Presentation stalled");
-        gpu.draw(expected.rtv.get(),i*.25f,0);
+        gpu.draw(expected.rtv.get(),float(i)/limit,0);
         auto reference=pixels(gpu,expected);
         require(reference!=composed,L"Same generated image twice");
-        gpu.draw(display.view.get(),i*.25f,0);
+        gpu.draw(display.view.get(),float(i)/limit,0);
         check_hresult(display.chain->Present(1,0));
         check_hresult(DwmFlush());
         for(int tries=0;tries<6;++tries) {
@@ -111,8 +113,55 @@ static void testCapture(Gpu& gpu) {
             if(composed==reference) break;
         }
         require(composed==reference,L"Composed intermediate image mismatch");
-        printf("Composed frame %d/4 matched, center %06x\n",i,composed[gpu.w*gpu.h/2+gpu.w/2]&0xffffff);
+        printf("Composed frame %d/%d matched, center %06x\n",i,limit,composed[gpu.w*gpu.h/2+gpu.w/2]&0xffffff);
     }
+}
+
+static void testBackground() {
+    // Both synthetic windows are at the bottom. A third, processed surface must
+    // stay between them without ever activating or painting over the cover.
+    Window cover(false,80,80,256,160), source(false,64,64,256,160);
+    constexpr UINT flags=SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOSIZE;
+    check_bool(SetWindowPos(cover.handle,HWND_BOTTOM,80,80,0,0,flags));
+    check_bool(SetWindowPos(source.handle,HWND_BOTTOM,64,64,0,0,flags));
+    require(visibleSource(source.handle) && GetForegroundWindow()!=source.handle,L"Test needs an unfocused source");
+    Session session(source.handle);
+    Control control;
+    control.enabled=control.loggedIn=true;
+    control.factor=8;
+    control.adaptive=false;
+    auto pump=[&](int count) {
+        ULONGLONG deadline=GetTickCount64()+2500;
+        for(int i=0;session.presented<count && GetTickCount64()<deadline;++i) {
+            MSG msg{};
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) DispatchMessageW(&msg);
+            auto dc=GetDC(source.handle);
+            RECT rect{0,0,256,160};
+            FillRect(dc,&rect,GetSysColorBrush((i&1)?COLOR_WINDOW:COLOR_3DSHADOW));
+            GdiFlush();
+            ReleaseDC(source.handle,dc);
+            check_hresult(DwmFlush());
+            session.tick(control);
+        }
+        require(session.presented>=count,L"Background output stopped");
+    };
+    pump(9);
+    HWND surface=session.window.handle;
+    require(session.generated==7 && !session.capture.session.IsBorderRequired(),L"Unfocused interpolation failed");
+    require(GetWindow(source.handle,GW_HWNDPREV)==surface && GetWindow(surface,GW_HWNDPREV)==cover.handle,
+        L"Surface not below covering window");
+    check_bool(SetWindowPos(cover.handle,surface,80,80,0,0,flags));
+    check_bool(SetWindowPos(source.handle,HWND_BOTTOM,96,96,0,0,flags));
+    pump(11);
+    RECT area=bounds(surface);
+    require(area.left==96 && area.top==96 && GetWindow(source.handle,GW_HWNDPREV)==surface &&
+        GetWindow(surface,GW_HWNDPREV)==cover.handle,L"Background position or stacking mismatch");
+    require(GetForegroundWindow()!=surface && GetForegroundWindow()!=source.handle &&
+        GetForegroundWindow()!=cover.handle,L"Focus changed");
+    ShowWindow(source.handle,SW_HIDE);
+    require(!placeSurface(surface,source.handle,256,160) && !IsWindowVisible(surface),L"Hidden source still visible");
+    printf("Background: %d presents, %d generated; borderless, no focus, z-order, move and hide OK\n",
+        session.presented,session.generated);
 }
 
 static int test() {
@@ -122,30 +171,32 @@ static int test() {
     require(schedule.count(2,1./60,240,true)==2,L"2x");
     require(schedule.count(3,1./60,240,true)==3,L"3x");
     require(schedule.count(4,1./150,239,true,false)==4,L"Fixed 4x");
+    require(schedule.count(8,1./30,240,true)==8,L"8x");
+    require(schedule.count(6,1./40,240,true)==6,L"6x");
+    require(schedule.count(8,1./60,240,true)==4,L"8x adaptive cap");
+    require(schedule.count(8,1./60,240,true,false)==8,L"Fixed 8x");
     Control control;
-    const BYTE valid[]={1,63,3,72}, invalid[]={1,8,5,100};
+    const BYTE valid[]={1,55,8,72}, invalid[]={1,0,9,100};
     require(control.apply(valid) && control.enabled && control.adaptive && control.loggedIn &&
-        control.split && control.hud && control.factor==3 && std::abs(control.amount()-.72f)<.001f,L"Control packet");
+        control.split && control.factor==8 && std::abs(control.amount()-.72f)<.001f,L"Control packet");
     require(!control.apply(invalid),L"Invalid packet");
     control.factor=4;
     require(control.outputFps(240,180,1000)==240 && control.outputFps(150,30,1250)==120,L"Measured output");
     require(control.outputFps(60,0,1000)==0,L"No synthetic frames");
-    control.hud=false;
-    require(control.outputFps(240,180,1000)==0,L"Hidden counter");
     control.factor=1;
     control.strength=0;
     require(!control.capturing(),L"Idle capture");
     int sum=0;
     for(int i=0;i<150;++i) sum+=schedule.count(4,1./150,239,true);
     require(sum==239,L"Fractional frame rate");
-    puts("Scheduler: 60 to 240, 60 to 120, 150 to 239 OK");
+    puts("Scheduler: 30/40/60 to 240, 60 to 120, 150 to 239 OK");
     Gpu gpu;
     gpu.resize(512,256);
-    auto sample=[](int x,int y) {
+    auto sample=[](double x,int y) {
         double n=120+58*sin(x*.071)+38*cos(.023*x+.052*y)+22*sin(.23*x+.17*y);
         return 0xff000000u|UINT(n)*0x10101u;
     };
-    auto frame=[&](int shift) {
+    auto frame=[&](double shift) {
         std::vector<UINT> data(gpu.w*gpu.h);
         for(UINT y=0;y<gpu.h;++y)
             for(UINT x=0;x<gpu.w;++x) data[y*gpu.w+x]=sample(int(x)-shift,y);
@@ -158,21 +209,21 @@ static int test() {
     gpu.ctx->GenerateMips(gpu.newer.srv.get());
     gpu.estimateMotion();
     Texture out=gpu.texture(gpu.w,gpu.h);
-    for(int i=1;i<=4;++i) {
-        gpu.draw(out.rtv.get(),i*.25f,0);
+    for(int limit : {4,6,8}) for(int i=1;i<=limit;++i) {
+        gpu.draw(out.rtv.get(),float(i)/limit,0);
         auto actual=pixels(gpu,out);
-        auto expected=frame(i*4);
+        auto expected=frame(i*16./limit);
         double err=0, nearest=0;
         int n=0;
         for(UINT y=32;y<gpu.h-32;y++) for(UINT x=64;x<gpu.w-64;x++) {
             int k=y*gpu.w+x;
             int goal=expected[k]&255;
             err+=abs(int(actual[k]&255)-goal);
-            nearest+=abs(int((i<2?a:b)[k]&255)-goal);
+            nearest+=abs(int((i*2<limit?a:b)[k]&255)-goal);
             ++n;
         }
-        printf("phase %d/4: mean error %.3f vs %.3f repeating nearest real frame\n",i,err/n,nearest/n);
-        if(i<4) require(err<nearest && actual!=a && actual!=b,L"Motion validation failed");
+        printf("phase %d/%d: mean error %.3f vs %.3f repeating nearest real frame\n",i,limit,err/n,nearest/n);
+        if(i<limit) require(err<nearest && actual!=a && actual!=b,L"Motion validation failed");
         else require(actual==b,L"Real frame mismatch");
     }
     gpu.draw(out.rtv.get(),1,1);
@@ -186,7 +237,9 @@ static int test() {
     }
     require(changed>0,L"Split right side unchanged");
     puts("Local neural filter and split OK");
+    require(allowBorderless(true),L"No borderless consent for self-test");
     testCapture(gpu);
+    testBackground();
     puts("SELF-TEST PASSED");
     return 0;
 }

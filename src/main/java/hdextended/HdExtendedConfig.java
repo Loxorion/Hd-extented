@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.7.0";
+	String VERSION = "0.7.1";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -25,13 +25,52 @@ public interface HdExtendedConfig extends Config {
 	}
 
 	@Portuguese(name = "HD Extended v" + VERSION, tip = "Idioma e perfis gráficos do HD Extended e do 117 HD.")
-	@ConfigSection(name = "HD Extended v" + VERSION, description = "Language and graphics profiles for HD Extended and 117 HD.", position = -1)
+	@ConfigSection(name = "HD Extended v" + VERSION, description = "Language and graphics profiles for HD Extended and 117 HD.", position = -2)
 	String PROFILES = "profiles";
 
 	@Portuguese(name = "Idioma", tip = "Salvo neste perfil do RuneLite. Importar gráficos preserva o idioma.")
 	@ConfigItem(keyName = "language", name = "Language", section = PROFILES, position = 0,
 		description = "Saved in this RuneLite profile. Importing graphics preserves the language.")
 	default Language language() { return Language.ENGLISH; }
+
+	enum RenderScale {
+		INHERIT("117 HD", 0), NATIVE("Native 100%", 0),
+		HD("720p → 1080p", 720), QHD("1080p → 2K", 1080), UHD("2K → 4K", 1440),
+		CUSTOM("Custom", 0);
+
+		private final String label;
+		private final int inputHeight;
+
+		RenderScale(String label, int inputHeight) {
+			this.label = label;
+			this.inputHeight = inputHeight;
+		}
+
+		float factor(float original, int outputHeight, int custom) {
+			if (this == INHERIT) return original;
+			if (this == CUSTOM) return Math.max(50, Math.min(150, custom)) / 100f;
+			if (this == NATIVE || outputHeight <= inputHeight) return 1f;
+			return (float) inputHeight / outputHeight;
+		}
+
+		@Override public String toString() { return label; }
+	}
+
+	@Portuguese(name = "Resolução e qualidade", tip = "A escala afeta a cena 3D. Textos e menus permanecem na resolução da interface.")
+	@ConfigSection(name = "Resolution and quality", description = "Scales the 3D scene only. Menus and text retain their UI resolution.", position = -1)
+	String SCALING = "scaling";
+
+	@Portuguese(name = "Escala", tip = "Escolhe a altura interna da cena. 2K equivale a 1440p. A saída acompanha a janela, sem esticar a imagem.")
+	@ConfigItem(keyName = "renderScale", name = "Scale", section = SCALING, position = 0,
+		description = "Select the internal scene height. 2K means 1440p. Output follows the game viewport and preserves its aspect ratio.")
+	default RenderScale renderScale() { return RenderScale.INHERIT; }
+
+	@Range(min = 50, max = 150)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Escala manual", tip = "100% é a resolução da janela. Acima disso, a cena é reduzida para suavizar bordas e exige mais da GPU.")
+	@ConfigItem(keyName = "customScale", name = "Custom scale", section = SCALING, position = 1,
+		description = "100% is native. Higher values supersample the scene to smooth edges at a higher GPU cost.")
+	default int customScale() { return 100; }
 
 	enum Preview {
 		NORMAL("Normal"),
@@ -141,7 +180,8 @@ public interface HdExtendedConfig extends Config {
 	default Reconstruction reconstruction() { return Reconstruction.STANDARD; }
 
 	enum FrameGeneration {
-		OFF("Off", 1), X2("2x", 2), X3("3x", 3), X4("4x", 4);
+		OFF("Off", 1), X2("2x", 2), X3("3x", 3), X4("4x", 4),
+		X5("5x", 5), X6("6x", 6), X7("7x", 7), X8("8x", 8);
 		private final String label;
 		final int factor;
 
@@ -159,14 +199,14 @@ public interface HdExtendedConfig extends Config {
 		description = "RuneLite DEV manages processing in the background. Ctrl+Alt+F12 stops it.")
 	String EXTERNAL = "external";
 
-	@Portuguese(name = "Ativar", tip = "Captura apenas este RuneLite DEV enquanto você joga. O Windows exibe uma borda colorida. Ctrl+Alt+F12 encerra.")
+	@Portuguese(name = "Ativar", tip = "Processa apenas esta janela do DEV sem borda, mesmo sem foco. Pausa ao minimizar. Ctrl+Alt+F12 encerra.")
 	@ConfigItem(keyName = "externalEnabled", name = "Enable", position = 0, section = EXTERNAL,
-		description = "Captures only this RuneLite DEV window while playing. Windows displays a colored border. Ctrl+Alt+F12 stops capture.")
+		description = "Processes only this DEV window without a border, even in the background. Pauses when minimized. Ctrl+Alt+F12 stops capture.")
 	default boolean externalEnabled() { return false; }
 
-	@Portuguese(name = "Frame Generation", tip = "Interpola imagens capturadas. Desligado mantém a imagem real. Pode acrescentar latência e rastros.")
+	@Portuguese(name = "Frame Generation", tip = "Interpola até sete quadros por intervalo (8x). Valores altos podem causar atraso e rastros.")
 	@ConfigItem(keyName = "frameGeneration", name = "Frame generation", position = 1, section = EXTERNAL,
-		description = "Interpolates captured frames. May introduce latency and ghosting.")
+		description = "Interpolates up to seven frames per interval (8x). Higher factors may add latency and ghosting.")
 	default FrameGeneration frameGeneration() { return FrameGeneration.X4; }
 
 	@Portuguese(name = "Multiplicador adaptativo", tip = "Ajusta o multiplicador até o limite escolhido conforme a frequência do monitor. Desmarcar força o valor fixo e pode aumentar o atraso.")
@@ -186,13 +226,8 @@ public interface HdExtendedConfig extends Config {
 		description = "Adjusts the external neural filter.")
 	default int neuralStrength() { return 65; }
 
-	@Portuguese(name = "Mostrar FPS", tip = "Mostra somente o FPS de saída no canto superior direito durante a interpolação.")
-	@ConfigItem(keyName = "externalFps", name = "Show output FPS", position = 5, section = EXTERNAL,
-		description = "Shows only the measured output FPS in the upper right while interpolating.")
-	default boolean externalFps() { return true; }
-
 	@Portuguese(name = "Inicialização automática", tip = "Lembra o estado de Ativar na próxima abertura do DEV. A captura só começa após entrar no jogo.")
-	@ConfigItem(keyName = "externalAutoStart", name = "Auto start", position = 6, section = EXTERNAL,
+	@ConfigItem(keyName = "externalAutoStart", name = "Auto start", position = 5, section = EXTERNAL,
 		description = "Remembers Enable when restarting DEV. Capture starts only after login.")
 	default boolean externalAutoStart() { return true; }
 

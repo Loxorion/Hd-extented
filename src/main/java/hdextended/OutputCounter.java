@@ -31,6 +31,11 @@ final class OutputCounter extends Overlay {
 		setPriority(PRIORITY_HIGH);
 	}
 
+	void start() {
+		replaceNative();
+		overlays.add(this);
+	}
+
 	void sample(String value) {
 		int next;
 		try {
@@ -42,17 +47,13 @@ final class OutputCounter extends Overlay {
 			clear();
 			return;
 		}
-		if (fps == 0) {
-			replaceNative();
-			overlays.add(this);
-		}
 		fps = next;
 		expiry.restart();
 	}
 
 	void nativeChanged(boolean enabled) {
 		if (!enabled) original = null;
-		else if (fps > 0) replaceNative();
+		else replaceNative();
 	}
 
 	private void replaceNative() {
@@ -65,8 +66,11 @@ final class OutputCounter extends Overlay {
 
 	void clear() {
 		expiry.stop();
-		if (fps == 0) return;
 		fps = 0;
+	}
+
+	void close() {
+		clear();
 		overlays.remove(this);
 		if (original != null) overlays.add(original);
 		original = null;
@@ -75,7 +79,7 @@ final class OutputCounter extends Overlay {
 	@Override
 	public Dimension render(Graphics2D graphics) {
 		int rate = fps;
-		if (rate <= 0) return null;
+		if (rate <= 0) rate = client.getFPS();
 		String text = rate + " FPS";
 		var metrics = graphics.getFontMetrics();
 		int right = client.getRealDimensions().width - 1;

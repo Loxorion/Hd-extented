@@ -318,6 +318,7 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 	@Inject
 	private UIShaderProgram uiProgram;
 	private ScenePresentationEffect scenePresentationEffect;
+	private float allocatedSceneScale;
 
 	@Inject
 	private SceneManager sceneManager;
@@ -1427,12 +1428,17 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 			viewport = round(multiply(vec(viewport), sceneViewportScale));
 		}
 
-		// Check if scene FBO needs to be recreated
-		if (Arrays.equals(sceneViewport, viewport))
+		float resolutionScale = config.sceneResolutionScale() / 100f;
+		if (scenePresentationEffect != null)
+			resolutionScale = scenePresentationEffect.renderScale(resolutionScale, viewport[3]);
+
+		// Reallocate on an effective scale change, including when the companion stops.
+		if (resolutionScale == allocatedSceneScale && Arrays.equals(sceneViewport, viewport))
 			return;
 
 		destroySceneFbo();
 		sceneViewport = viewport;
+		allocatedSceneScale = resolutionScale;
 
 		// Bind default FBO to check whether anti-aliasing is forced
 		int defaultFramebuffer = awtContext.getFramebuffer(false);
@@ -1456,7 +1462,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 			alpha ? RENDERBUFFER_FORMATS_SRGB_WITH_ALPHA : RENDERBUFFER_FORMATS_SRGB :
 			alpha ? RENDERBUFFER_FORMATS_LINEAR_WITH_ALPHA : RENDERBUFFER_FORMATS_LINEAR;
 
-		float resolutionScale = config.sceneResolutionScale() / 100f;
 		sceneResolution = round(max(vec(1), multiply(slice(vec(sceneViewport), 2), resolutionScale)));
 		uboGlobal.sceneResolution.set(sceneResolution);
 		uboGlobal.upload(); // Ensure this is up to date with rendering

@@ -3,6 +3,7 @@
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
@@ -19,6 +20,25 @@ using namespace winrt::Windows::Graphics::DirectX;
 using winrt::hresult_error;
 using winrt::check_pointer;
 using winrt::get_activation_factory;
+
+using namespace winrt::Windows::Security::Authorization::AppCapabilityAccess;
+
+// The synthetic check must never display a consent prompt during gameplay.
+static bool allowBorderless(bool testing) {
+    try {
+        if(testing) {
+            auto status=AppCapability::Create(L"graphicsCaptureWithoutBorder").CheckAccess();
+            printf("Borderless capability check: %d\n",int(status));
+            if(status!=AppCapabilityAccessStatus::Allowed) return false;
+        }
+        auto access=GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).get();
+        printf("Borderless permission: %d\n",int(access));
+        return access==AppCapabilityAccessStatus::Allowed;
+    } catch(const hresult_error& error) {
+        printf("Borderless permission error: %08x\n",unsigned(error.code().value));
+        return false;
+    }
+}
 
 struct Capture {
     GraphicsCaptureItem item{nullptr};
@@ -47,6 +67,8 @@ struct Capture {
         pool.FrameArrived([event=signal](auto&&,auto&&) { SetEvent(event->get()); });
         session=pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled(false);
+        session.IsBorderRequired(false);
+        if(session.IsBorderRequired()) throw hresult_error(E_ACCESSDENIED,L"Window capture requires a border.");
         gpu.resize(width,height);
         session.StartCapture();
     }
@@ -106,8 +128,14 @@ static int refreshRate(HWND window) {
     return 60;
 }
 
-static bool runeLite(HWND window) {
+static bool visibleSource(HWND window) {
     if(!window || !IsWindowVisible(window) || IsIconic(window)) return false;
+    DWORD cloaked=0;
+    return SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof cloaked)) && !cloaked;
+}
+
+static bool runeLite(HWND window) {
+    if(!visibleSource(window)) return false;
     wchar_t title[256]{}, name[64]{};
     GetWindowTextW(window,title,256);
     GetClassNameW(window,name,64);
@@ -126,13 +154,38 @@ struct Window {
     HWND handle{};
     Window(bool overlay, int x,int y,int width,int height) {
         DWORD style=WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW;
-        if(overlay) style|=WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOREDIRECTIONBITMAP;
+        if(overlay) style|=WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOREDIRECTIONBITMAP;
         handle=check_pointer(CreateWindowExW(style,L"HDExternalView",L"HD Extended Externo",
             WS_POPUP,x,y,width,height,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr));
     }
     Window(const Window&)=delete;
     ~Window() { if(handle) DestroyWindow(handle); }
 };
+
+// Keep our click-through surface immediately above the source, below apps covering it.
+// Never change the source window, its owner or the user's foreground selection.
+static bool placeSurface(HWND overlay, HWND source, int width, int height) {
+    if(!visibleSource(source)) {
+        ShowWindow(overlay,SW_HIDE);
+        return false;
+    }
+    RECT r=bounds(source), current{};
+    if(std::abs(r.right-r.left-width)>2 || std::abs(r.bottom-r.top-height)>2)
+        throw hresult_error(E_ABORT,L"Window resized.");
+    check_bool(GetWindowRect(overlay,&current));
+    HWND above=GetWindow(source,GW_HWNDPREV);
+    bool aligned=above==overlay;
+    bool moved=current.left!=r.left || current.top!=r.top;
+    if(aligned && !moved && IsWindowVisible(overlay)) return true;
+    UINT flags=SWP_SHOWWINDOW|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOSIZE;
+    if(aligned) flags|=SWP_NOZORDER;
+    if(!moved) flags|=SWP_NOMOVE;
+    // Inserting after a topmost window would promote our normal surface too.
+    if(above && (GetWindowLongPtrW(above,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
+            !(GetWindowLongPtrW(source,GWL_EXSTYLE)&WS_EX_TOPMOST)) above=HWND_TOP;
+    check_bool(SetWindowPos(overlay,aligned?HWND_TOP:above,r.left,r.top,0,0,flags));
+    return true;
+}
 
 struct Schedule {
     double credit{};
@@ -148,15 +201,14 @@ struct Schedule {
 struct Control {
     int factor=1;
     int strength=0;
-    bool enabled=false, adaptive=true, neural=false, hud=true, loggedIn=false, split=false;
+    bool enabled=false, adaptive=true, neural=false, loggedIn=false, split=false;
 
     // One complete 4-byte state per update. Reject unknown versions and out-of-range values.
     bool apply(const BYTE (&data)[4]) {
-        if(data[0]!=1 || data[1]>63 || data[2]<1 || data[2]>4 || data[3]>100) return false;
+        if(data[0]!=1 || (data[1]&~55) || data[2]<1 || data[2]>8 || data[3]>100) return false;
         enabled=data[1]&1;
         adaptive=data[1]&2;
         neural=data[1]&4;
-        hud=data[1]&8;
         loggedIn=data[1]&16;
         split=data[1]&32;
         factor=data[2];
@@ -166,7 +218,7 @@ struct Control {
 
     bool capturing() const { return enabled && loggedIn && (factor>1 || amount()>0); }
     int outputFps(int presented, int generated, ULONGLONG elapsed) const {
-        if(!capturing() || !hud || factor==1 || generated==0 || !elapsed) return 0;
+        if(!capturing() || factor==1 || generated==0 || !elapsed) return 0;
         return int((presented*1000ULL + elapsed/2)/elapsed);
     }
     float amount() const { return neural ? strength/100.f : 0.f; }
@@ -181,7 +233,7 @@ struct Session {
     Schedule schedule;
     int hz, slots=1, drawn=1, presented=0, generated=0;
     bool allowed=false, visible=false;
-    ULONGLONG last=0, statsStart=GetTickCount64(), started=statsStart;
+    ULONGLONG last=0, statsStart=GetTickCount64(), lastProgress=statsStart;
 
     void resetRate() {
         puts("FPS 0");
@@ -192,18 +244,18 @@ struct Session {
 
     explicit Session(HWND hwnd) : source(hwnd), capture(gpu,source),
         window(true,0,0,capture.width,capture.height),display(gpu,window.handle),hz(refreshRate(hwnd)) {
-        printf("Captura da janela ativa: %u x %u, monitor %d Hz.\n",gpu.w,gpu.h,hz);
+        printf("Captura sem borda do DEV: %u x %u, monitor %d Hz.\n",gpu.w,gpu.h,hz);
     }
 
     void tick(const Control& state) {
         ULONGLONG now=GetTickCount64();
-        if((!last && now-started>3500) || (last && now-last>8000))
+        // Background renderers can stop delivering frames while obscured. Keep the
+        // session open and resume with fresh history instead of failing on Alt+Tab.
+        if(visible) visible=placeSurface(window.handle,source,capture.width,capture.height);
+        if(GetForegroundWindow()!=source) lastProgress=now;
+        if(now-lastProgress>(last?8000u:3500u))
             throw hresult_error(E_ABORT,L"O Windows nao entregou imagens da janela.");
-        if(last && now-last>350 && visible) {
-            ShowWindow(window.handle,SW_HIDE);
-            visible=false;
-            resetRate();
-        }
+        if(last && now-last>350 && presented) resetRate();
         HANDLE event = !allowed ? display.ready.get() : capture.signal->get();
         DWORD result=MsgWaitForMultipleObjectsEx(1,&event,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         if(result==WAIT_FAILED) winrt::throw_last_error();
@@ -214,16 +266,13 @@ struct Session {
         if(drawn==slots) {
             auto before=capture.stamp;
             if(!capture.read(gpu)) return;
-            last=GetTickCount64();
+            lastProgress=last=GetTickCount64();
             bool continuous=before && capture.stamp-before<1'250'000 && visible;
             slots=schedule.count(state.factor,capture.period,hz,continuous,state.adaptive);
             drawn=0;
             if(slots>1) gpu.estimateMotion();
         }
-        if(GetForegroundWindow()!=source || !runeLite(source)) return;
-        RECT r=bounds(source);
-        if(std::abs(r.right-r.left-capture.width)>2 || std::abs(r.bottom-r.top-capture.height)>2)
-            throw hresult_error(E_ABORT,L"Janela redimensionada. Retome com Ctrl+Alt+F8.");
+        if(!visibleSource(source)) return;
         if(now-statsStart>=1000) {
             hz=refreshRate(source);
             printf("FPS %d\n",state.outputFps(presented,generated,now-statsStart));
@@ -238,14 +287,7 @@ struct Session {
         if(hr!=S_OK) { resetRate(); return; }
         ++presented;
         if(drawn<slots) ++generated;
-        if(GetForegroundWindow()!=source) return;
-        RECT current{};
-        GetWindowRect(window.handle,&current);
-        if(!visible || r.left!=current.left || r.top!=current.top) {
-            check_bool(SetWindowPos(window.handle,HWND_TOPMOST,r.left,r.top,capture.width,capture.height,
-                SWP_SHOWWINDOW|SWP_NOACTIVATE));
-            visible=true;
-        }
+        if(!visible) visible=placeSurface(window.handle,source,capture.width,capture.height);
     }
 };
 
@@ -257,11 +299,24 @@ static bool ownedTarget(HWND target, DWORD pid) {
     return target && GetWindowThreadProcessId(target,&owner) && owner==pid && runeLite(target);
 }
 
+// Resolve only our parent JVM's RuneLite frame. Never follow focus to another app.
+static HWND findTarget(DWORD pid) {
+    struct Search { DWORD pid; HWND found; } search{pid,nullptr};
+    EnumWindows([](HWND hwnd, LPARAM data) -> BOOL {
+        auto& result=*reinterpret_cast<Search*>(data);
+        if(!ownedTarget(hwnd,result.pid)) return TRUE;
+        result.found=hwnd;
+        return FALSE;
+    },reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
 static int managed(DWORD pid, bool probe) {
     HANDLE pipe=GetStdHandle(STD_INPUT_HANDLE);
     if(GetFileType(pipe)!=FILE_TYPE_PIPE || (!probe && pid==0)) return 2;
     if(!probe) {
         for(int i=0;i<5;++i) {
+            if(i==3) continue; // F11 is no longer reserved.
             if(!RegisterHotKey(nullptr,i+1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F8+i)) {
                 printf("KEY_BUSY %d\n",8+i);
                 if(i==4) return 3;
@@ -273,6 +328,8 @@ static int managed(DWORD pid, bool probe) {
     printf("READY 1\n");
     ULONGLONG retryAt=0;
     int failures=0;
+    bool consent=false;
+    HWND target=nullptr;
     for(;;) {
         DWORD bytes=0;
         if(!PeekNamedPipe(pipe,nullptr,0,nullptr,&bytes,nullptr)) return 0;
@@ -283,7 +340,7 @@ static int managed(DWORD pid, bool probe) {
             if(!ReadFile(pipe,data,4,&n,nullptr) || n!=4 || !state.apply(data)) return 4;
             bytes-=4;
             if(!state.capturing()) active.reset();
-            else if(active && (previous.factor!=state.factor || previous.hud!=state.hud || previous.adaptive!=state.adaptive))
+            else if(active && (previous.factor!=state.factor || previous.adaptive!=state.adaptive))
                 active->resetRate();
             if(probe) printf("STATE %u %u %u\n",unsigned(data[1]),unsigned(state.factor),unsigned(state.strength));
         }
@@ -300,8 +357,9 @@ static int managed(DWORD pid, bool probe) {
                 printf("KEY %u\n",unsigned(msg.wParam+7));
             } else { TranslateMessage(&msg); DispatchMessageW(&msg); }
         }
-        HWND target=GetForegroundWindow();
-        if(probe || !state.capturing() || !ownedTarget(target,pid)) {
+        if(probe || !state.capturing()) target=nullptr;
+        else if(!ownedTarget(target,pid)) target=findTarget(pid);
+        if(!target) {
             active.reset();
             failures=0;
             MsgWaitForMultipleObjectsEx(0,nullptr,60,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -311,6 +369,11 @@ static int managed(DWORD pid, bool probe) {
             if(active && active->source!=target) active.reset();
             if(!active) {
                 if(GetTickCount64()<retryAt) { Sleep(30); continue; }
+                if(!consent) {
+                    if(!allowBorderless(false)) return 6;
+                    consent=true;
+                    continue; // Recheck the parent and window after the system prompt.
+                }
                 active=std::make_unique<Session>(target);
             }
             active->tick(state);
@@ -318,6 +381,7 @@ static int managed(DWORD pid, bool probe) {
         } catch(const hresult_error& e) {
             active.reset();
             printf("CAPTURE_ERROR %08x\n",unsigned(e.code().value));
+            if(e.code()==E_ACCESSDENIED || e.code()==E_NOINTERFACE) return 6;
             if(++failures>=3) return 5;
             retryAt=GetTickCount64()+400;
         }

@@ -4,6 +4,9 @@ package rs117.hd.api;
 public interface ScenePresentationEffect {
 	void initialize();
 
+	/** Transient scene size override. The host still owns its buffers and UI. */
+	default float renderScale(float original, int viewportHeight) { return original; }
+
 	/** Called with the modern scene draw framebuffer bound, after clearing the sky. */
 	void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective,
 		int originX, int originZ, float time, float[] lightDirection);

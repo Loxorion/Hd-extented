@@ -34,9 +34,30 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private boolean depthUnavailable;
 	private long lastSettings = -1;
 	private int lastPriorError;
+	private int inputWidth, inputHeight, outputWidth, outputHeight;
+	private final java.util.function.Consumer<String> onResolution;
 
 	public ScenePresentation(HdExtendedConfig config) {
+		this(config, ignored -> {});
+	}
+
+	ScenePresentation(HdExtendedConfig config, java.util.function.Consumer<String> onResolution) {
 		this.config = config;
+		this.onResolution = onResolution;
+	}
+
+	@Override public float renderScale(float original, int viewportHeight) {
+		var mode = config.renderScale();
+		return mode.factor(original, viewportHeight, mode == HdExtendedConfig.RenderScale.CUSTOM ? config.customScale() : 100);
+	}
+
+	private void reportResolution(int[] scene, int[] viewport) {
+		if (scene[0] == inputWidth && scene[1] == inputHeight && viewport[2] == outputWidth && viewport[3] == outputHeight) return;
+		inputWidth = scene[0];
+		inputHeight = scene[1];
+		outputWidth = viewport[2];
+		outputHeight = viewport[3];
+		onResolution.accept(inputWidth + "×" + inputHeight + " → " + outputWidth + "×" + outputHeight);
 	}
 
 	@Override
@@ -179,6 +200,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
 		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition) {
+		reportResolution(resolution, viewport);
 		Preview preview = config.preview();
 		int sharpness = percent(config.extendedSharpness());
 		int clarity = percent(config.clarity());

@@ -22,10 +22,11 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
 public class PresentationLifecycleTest {
-	@Test public void nativeCounterReplacedUntilGenerationStops() throws Exception {
+	@Test public void oneCounterFromStartupToShutdown() throws Exception {
 		var manager = mock(OverlayManager.class);
 		var client = mock(Client.class);
 		when(client.getRealDimensions()).thenReturn(new Dimension(800, 600));
+		when(client.getFPS()).thenReturn(60);
 		var nativeFps = mock(FpsOverlay.class);
 		List<Overlay> shown = new ArrayList<>();
 		shown.add(nativeFps);
@@ -35,6 +36,8 @@ public class PresentationLifecycleTest {
 		SwingUtilities.invokeAndWait(() -> {
 			var counter = new OutputCounter(client, manager);
 			try {
+				counter.start();
+				assertEquals(List.of(counter), shown);
 				counter.sample("240");
 				counter.sample("239");
 				assertEquals(List.of(counter), shown);
@@ -50,13 +53,19 @@ public class PresentationLifecycleTest {
 					}
 				}
 				assertTrue(yellow > 0);
+				verify(client, never()).getFPS();
 				counter.sample("0");
-				assertEquals(List.of(nativeFps), shown);
-				counter.sample("122");
-				counter.nativeChanged(false);
-				counter.clear();
-				assertTrue(shown.isEmpty());
-			} finally { counter.clear(); }
+				assertEquals(List.of(counter), shown);
+				var fallback = image.createGraphics();
+				counter.render(fallback);
+				fallback.dispose();
+				verify(client).getFPS();
+			} finally { counter.close(); }
+			assertEquals(List.of(nativeFps), shown);
+			counter.start();
+			counter.nativeChanged(false);
+			counter.close();
+			assertTrue(shown.isEmpty());
 		});
 	}
 

@@ -32,6 +32,12 @@ final class GraphicsPanel implements AutoCloseable {
 	private final GraphicsProfiles profiles;
 	private WeakReference<Container> panel = new WeakReference<>(null);
 	private boolean closed;
+	private String dimensions;
+	private boolean updating;
+	private boolean pending;
+	private java.util.Map<String, String> previousCustom;
+	private final JLabel resolutionLabel = new JLabel("", SwingConstants.CENTER);
+	private final JComboBox<RenderPreset> preset = new JComboBox<>(RenderPreset.values());
 	private final AWTEventListener added = event -> {
 		if (event.getID() != ContainerEvent.COMPONENT_ADDED) return;
 		Component child = ((ContainerEvent) event).getChild();
@@ -42,6 +48,46 @@ final class GraphicsPanel implements AutoCloseable {
 		this.config = config;
 		this.manager = manager;
 		profiles = new GraphicsProfiles(config, manager.getConfig(HdPluginConfig.class));
+		preset.addActionListener(e -> selectPreset((RenderPreset) preset.getSelectedItem()));
+	}
+
+	void resolution(String value) {
+		SwingUtilities.invokeLater(() -> {
+			if (closed) return;
+			dimensions = value;
+			resolutionLabel.setText(value);
+		});
+	}
+
+	private java.util.Map<String, String> currentValues() {
+		return profiles.snapshot(RenderPreset.BALANCED.settings().keySet());
+	}
+
+	private void selectPreset(RenderPreset choice) {
+		if (closed || updating || choice == null) return;
+		var before = currentValues();
+		if (choice == RenderPreset.CUSTOM && previousCustom == null) return;
+		if (RenderPreset.matching(before) == RenderPreset.CUSTOM) previousCustom = before;
+		try {
+			updating = true;
+			profiles.apply(manager, choice == RenderPreset.CUSTOM ? previousCustom : choice.settings());
+			if (choice == RenderPreset.CUSTOM) previousCustom = null;
+			syncInputs();
+		} finally {
+			updating = false;
+		}
+	}
+
+	void settingsChanged(String key) {
+		if (!RenderPreset.controls(key) && !key.startsWith("external") && !"frameGeneration".equals(key)) return;
+		SwingUtilities.invokeLater(() -> {
+			if (closed || pending || panel.get() == null) return;
+			pending = true;
+			SwingUtilities.invokeLater(() -> {
+				pending = false;
+				if (!closed) syncInputs();
+			});
+		});
 	}
 
 	void start(Container window) {
@@ -109,7 +155,12 @@ final class GraphicsPanel implements AutoCloseable {
 					if (input instanceof JComboBox) {
 						JComboBox<?> box = (JComboBox<?>) input;
 						if (isLanguage(box)) buttons(label.getParent().getParent(), pt, active);
-						else localizeOptions(box, pt);
+						else {
+							localizeOptions(box, pt);
+							if ("renderScale".equals(item.keyName())) scalePanel(label.getParent().getParent(), pt, active);
+						}
+					} else if (input instanceof JSpinner && "customScale".equals(item.keyName())) {
+						label.getParent().setVisible(!active || config.renderScale() == HdExtendedConfig.RenderScale.CUSTOM);
 					}
 				}
 				return;
@@ -128,6 +179,9 @@ final class GraphicsPanel implements AutoCloseable {
 
 	static String option(Object value, boolean pt) {
 		if (pt) {
+			if (value instanceof RenderPreset) return ((RenderPreset) value).portuguese;
+			if (value == HdExtendedConfig.RenderScale.CUSTOM) return "Personalizada";
+			if (value == HdExtendedConfig.RenderScale.NATIVE) return "Nativa 100%";
 			if (value == HdExtendedConfig.Preview.SPLIT) return "Comparar";
 			if (value == HdExtendedConfig.FrameGeneration.OFF) return "Desligado";
 			if (value == HdExtendedConfig.Reconstruction.STANDARD) return "Padrão";
@@ -154,6 +208,30 @@ final class GraphicsPanel implements AutoCloseable {
 		});
 		box.setPreferredSize(null);
 		box.setToolTipText(option(box.getSelectedItem(), pt));
+	}
+
+	private void scalePanel(Container section, boolean pt, boolean active) {
+		for (Component c : section.getComponents())
+			if ("hdextended.scale".equals(c.getName())) section.remove(c);
+		if (!active) return;
+		var header = new JPanel(new GridLayout(2, 1, 0, 3));
+		header.setName("hdextended.scale");
+		var row = new JPanel(new java.awt.BorderLayout());
+		row.add(new JLabel(pt ? "Predefinição" : "Preset"), java.awt.BorderLayout.CENTER);
+		updating = true;
+		try {
+			preset.setSelectedItem(RenderPreset.matching(currentValues()));
+		} finally {
+			updating = false;
+		}
+		localizeOptions(preset, pt);
+		row.add(preset, java.awt.BorderLayout.EAST);
+		header.add(row);
+		resolutionLabel.setText(dimensions != null ? dimensions : pt ? "Aguardando cena 3D" : "Waiting for 3D scene");
+		resolutionLabel.setForeground(new java.awt.Color(121, 218, 195));
+		resolutionLabel.setToolTipText(pt ? "Resolução interna → área do jogo" : "Render resolution → game viewport");
+		header.add(resolutionLabel);
+		section.add(header, 0);
 	}
 
 	private void buttons(Container section, boolean pt, boolean active) {
@@ -208,6 +286,7 @@ final class GraphicsPanel implements AutoCloseable {
 				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do HD Extended e do 117 HD?"
 					: "Apply HD Extended and 117 HD graphics settings?")) return;
 				profiles.apply(manager, values);
+				previousCustom = null;
 				syncInputs();
 			}
 		} catch (RuntimeException | IOException e) {

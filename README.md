@@ -1,4 +1,4 @@
-# HD Extended 0.7.0
+# HD Extended 0.7.1
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.7.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.7.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -23,6 +23,32 @@ O painel ativo mostra **HD Extended v0.7.0**. Em **Language**, selecione **Portu
 | Import… | Importar… | Valida o arquivo e pede confirmação antes de aplicar. |
 
 Os perfis incluem os efeitos do HD Extended, o multiplicador, o filtro neural e ajustes gráficos do 117 HD como distância, texturas, sombras, iluminação e ambiente. Ficam de fora idioma, ativação da captura, inicialização automática, localização, opções técnicas, credenciais e outros plugins. A importação atualiza apenas as chaves presentes no arquivo. Para desfazer uma troca de perfil, salve os ajustes atuais antes de carregar outro.
+
+## Resolução e qualidade
+
+Abra **Resolution and quality → Preset** ou **Resolução e qualidade → Predefinição**. O modo inicial é **Personalizado** com os ajustes atuais. A escala inicial **117 HD** segue a resolução configurada no renderizador.
+
+| Predefinição | Escala em cada eixo | Efeitos |
+| --- | --- | --- |
+| Desempenho | 67% | Menos efeitos e sem reflexos SSR |
+| Equilibrado | 75% | Iluminação e reflexos moderados |
+| Qualidade | 85% | Refração traçada e mais detalhes na água |
+| Ultra | 100% | Resolução nativa e efeitos mais intensos |
+| Personalizado | Livre | Ajustes manuais |
+
+As quatro predefinições usam **Opti • FSR 1** e deixam o idioma, a captura, a geração de quadros e o 117 HD como estavam. Editar um dos parâmetros do conjunto muda a identificação para Personalizado. Salve um perfil com nome antes de experimentar para poder recuperá-lo depois.
+
+Em **Escala**, escolha uma altura interna para a cena 3D. Os três exemplos usam janelas de jogo em 16:9.
+
+| Opção | Entrada | Saída de referência |
+| --- | --- | --- |
+| 720p → 1080p | 1280 × 720 | 1920 × 1080 |
+| 1080p → 2K | 1920 × 1080 | 2560 × 1440 |
+| 2K → 4K | 2560 × 1440 | 3840 × 2160 |
+
+Aqui 2K significa 1440p. A saída real acompanha a área do jogo, incluindo mudanças de janela e escala de tela. O painel mostra a entrada e a saída medidas no renderizador. As opções acima preservam a proporção e limitam a entrada à altura da área disponível. Uma janela menor que 4K continua no tamanho atual. **Nativa** usa 100%. **Personalizada** permite de 50% a 150%. Valores acima de 100% suavizam bordas por superamostragem e aumentam o custo de GPU. A interface continua separada da cena 3D.
+
+Para comparar a reconstrução na mesma escala, use **Visualização → Comparar**. As duas metades usam a mesma resolução interna. Para avaliar uma mudança de escala, alterne com Nativa sem mover a câmera.
 
 ## Como comparar
 
@@ -37,19 +63,20 @@ Depois de encerrar a sessão atual, abra **RuneLite DEV** e procure **HD Extende
 
 Use sempre o atalho existente **RuneLite DEV**. O plugin inicia e encerra o componente de vídeo em segundo plano, sem outro atalho, sem console adicional e sem injetar código ou DLLs no cliente. A instalação normal e o perfil HC permanecem separados. Mantenha esse fluxo nas próximas alterações do projeto.
 
-Abra **HD Extended → Processamento externo → Ativar**. A primeira ativação é manual. Se deixar **Inicialização automática** ligada, o DEV lembra a escolha para a próxima abertura. A captura começa somente com o personagem conectado e a janela do mesmo DEV em foco. Ao trocar de janela ou sair do jogo, a captura é interrompida.
+Abra **HD Extended → Processamento externo → Ativar**. A primeira ativação é manual. Se deixar **Inicialização automática** ligada, o DEV lembra a escolha para a próxima abertura. A captura acompanha a janela do próprio DEV enquanto você joga, inclusive após Alt+Tab. Minimizar, ocultar a janela ou sair do jogo pausa a captura.
 
 | Configuração | Função |
 | --- | --- |
 | Ativar | Liga ou desliga o processamento da janela. |
-| Frame Generation | Desligado, 2x, 3x ou 4x. A seleção anterior de MFG é preservada, quando houver. |
+| Frame Generation | Desligado ou 2x a 8x. O padrão continua 4x adaptativo. |
 | Multiplicador adaptativo | Usa a taxa de entrada e a frequência do monitor para calcular quantos quadros cabem. Desligar força o fator escolhido e pode aumentar o atraso. |
 | Filtro neural | Aplica o filtro de luminância local à captura, incluindo a interface. |
 | Intensidade neural | Ajustável de 0 a 100%, com padrão de 65%. |
-| Mostrar FPS | Mostra somente o FPS de saída no canto superior direito quando há interpolação. |
 | Inicialização automática | Restaura o estado de Ativar nas próximas sessões. Desligue para começar com a captura desativada. |
 
-O [indicador colorido de captura do Windows](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired?view=winrt-26100) pode aparecer ao redor da janela. Para encerrar a captura, desmarque **External processing → Enable** ou **Processamento externo → Ativar**. A captura também para se a geração de quadros estiver desligada e o filtro estiver desligado ou em zero.
+O contador superior está sempre ligado com o complemento. Mostra apenas o FPS de saída quando há interpolação e o FPS do RuneLite nos demais casos.
+
+O componente solicita [captura sem borda ao Windows](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired?view=winrt-26100). Se o Windows negar acesso, o processamento externo é desativado. Outros programas ainda podem exigir o indicador na mesma janela. Para encerrar a captura, desmarque **External processing → Enable** ou **Processamento externo → Ativar**. A captura também para se a geração de quadros estiver desligada e o filtro estiver desligado ou em zero.
 
 **Ctrl + Alt + F12** encerra o componente. Para voltar, selecione Ativar novamente. Consulte os [atalhos e detalhes do contador](external/README.md).
 
@@ -78,7 +105,7 @@ O traçado usa somente a geometria visível nas imagens de profundidade. Geometr
 - **Lanczos 2** usa 16 amostras e limita halos na ampliação. Para testar, defina **117 HD → Game resolution** abaixo de 100%. Em resolução nativa ou acima dela a opção mantém o filtro original.
 - **Opti • FSR 1** usa os filtros de saída da AMD distribuídos no [código do OptiScaler](https://github.com/optiscaler/OptiScaler/tree/6ea5a3048cb2c4f5109f22cda924d27ef1162aa9/OptiScaler/shaders/output_scaling/fsr1). Abaixo de 100% em **117 HD → Game resolution**, o EASU reconstrói bordas durante a ampliação. Em 100% o RCAS ajusta a nitidez. A integração usa OpenGL 4.2. Se a GPU não compilar o filtro, a ampliação usa Lanczos 2 e a resolução nativa mantém o filtro original.
 
-O 4x é local e independente do DLSS. O [RTX40MFG-Unlock](https://github.com/cupkax/RTX40MFG-Unlock) exige Streamline DLSS Frame Generation. O [OptiScaler completo](https://github.com/optiscaler/OptiScaler) precisa de uma entrada temporal de DLSS, FSR 2 ou XeSS. O cliente atual não fornece essas interfaces. Nenhuma DLL desses projetos é instalada ou carregada.
+A interpolação de 2x a 8x é local e independente do DLSS. O [RTX40MFG-Unlock](https://github.com/cupkax/RTX40MFG-Unlock) exige Streamline DLSS Frame Generation. O [OptiScaler completo](https://github.com/optiscaler/OptiScaler) precisa de uma entrada temporal de DLSS, FSR 2 ou XeSS. O cliente atual não fornece essas interfaces. Nenhuma DLL desses projetos é instalada ou carregada.
 
 ### Outros efeitos de profundidade
 
@@ -113,8 +140,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.7.0.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.7.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.7.1.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.7.1.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 
