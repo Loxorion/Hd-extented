@@ -45,6 +45,8 @@ public class UBOGlobal extends UniformBuffer<GLBuffer> {
 
 	public final Property useFog = addProperty(PropertyType.Int, "useFog");
 	public final Property fogDepth = addProperty(PropertyType.Float, "fogDepth");
+	public final Property horizonClarity = addProperty(PropertyType.Float, "horizonClarity");
+	public final Property compareHorizon = addProperty(PropertyType.Int, "compareHorizon");
 	public final Property fogColor = addProperty(PropertyType.FVec3, "fogColor");
 	public final Property groundFogStart = addProperty(PropertyType.Float, "groundFogStart");
 	public final Property groundFogEnd = addProperty(PropertyType.Float, "groundFogEnd");

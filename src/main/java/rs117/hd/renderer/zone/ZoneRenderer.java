@@ -705,8 +705,7 @@ public class ZoneRenderer implements Renderer {
 			}
 			fogDepth *= min(plugin.getDrawDistance(), 90) / 10.f;
 		}
-		plugin.uboGlobal.useFog.set(fogDepth > 0 ? 1 : 0);
-		plugin.uboGlobal.fogDepth.set(fogDepth);
+		plugin.updateDistanceFog(fogDepth);
 
 		plugin.uboGlobal.drawDistance.set((float) plugin.getDrawDistance());
 		plugin.uboGlobal.expandedMapLoadingChunks.set(ctx.sceneContext.expandedMapLoadingChunks);

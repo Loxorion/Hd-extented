@@ -51,6 +51,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 		return mode.factor(original, viewportHeight, mode == HdExtendedConfig.RenderScale.CUSTOM ? config.customScale() : 100);
 	}
 
+	@Override public float horizonClarity() { return percent(config.horizonClarity()) / 100f; }
+	@Override public boolean compareHorizon() { return config.preview() == Preview.SPLIT; }
+
 	private void reportResolution(int[] scene, int[] viewport) {
 		if (scene[0] == inputWidth && scene[1] == inputHeight && viewport[2] == outputWidth && viewport[3] == outputHeight) return;
 		inputWidth = scene[0];

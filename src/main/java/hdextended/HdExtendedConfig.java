@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.7.1";
+	String VERSION = "0.7.2";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -71,6 +71,13 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(keyName = "customScale", name = "Custom scale", section = SCALING, position = 1,
 		description = "100% is native. Higher values supersample the scene to smooth edges at a higher GPU cost.")
 	default int customScale() { return 100; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Visibilidade ao longe", tip = "Reduz a névoa distante e respeita a distância de visão do 117 HD. Zero restaura a névoa original. Use Comparar para ver a diferença.")
+	@ConfigItem(keyName = "horizonClarity", name = "Horizon clarity", section = SCALING, position = 2,
+		description = "Thins distant haze using the 117 HD draw distance. Zero restores the original fog. Use Compare to see the difference.")
+	default int horizonClarity() { return 80; }
 
 	enum Preview {
 		NORMAL("Normal"),

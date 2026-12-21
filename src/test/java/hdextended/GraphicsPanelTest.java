@@ -93,7 +93,7 @@ public class GraphicsPanelTest {
 				verify(settings).setConfiguration("hdextended", "language", "PORTUGUESE");
 			});
 			SwingUtilities.invokeAndWait(() -> {
-				check("Idioma", "Água", "Predefinição", "Escala", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
+				check("Idioma", "Água", "Predefinição", "Escala", "Visibilidade ao longe", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
@@ -102,7 +102,7 @@ public class GraphicsPanelTest {
 				check("Idioma", "Água", "Salvar", "Voltar");
 				findLanguage(nativePanel).setSelectedItem(Language.ENGLISH);
 			});
-			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Preset", "Scale", "Save", "Sharpness", "Adaptive multiplier"));
+			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Preset", "Scale", "Horizon clarity", "Save", "Sharpness", "Adaptive multiplier"));
 		} finally {
 			SwingUtilities.invokeAndWait(view::close);
 		}

@@ -73,12 +73,18 @@ float calculateFogAmount(vec3 position) {
 
     float minFogStart = 0.0;
     float maxFogStart = 0.3;
-    drawDistance2 = min(uboGlobal.drawDistance, 90) * TILE_SIZE;
+    // 117 HD caps atmospheric reach at 90 tiles, even with a larger loaded scene.
+    // Retain the original boundary and ground fog while opening up distant views.
+    float clarity = uboGlobal.horizonClarity;
+    if (uboGlobal.compareHorizon != 0 && gl_FragCoord.x < 0.5 * float(uboGlobal.sceneResolution.x))
+        clarity = 0.0;
+    float reach = mix(min(uboGlobal.drawDistance, 90.0), uboGlobal.drawDistance, clarity);
+    drawDistance2 = reach * TILE_SIZE;
     float fogDepthMultiplier = clamp(uboGlobal.fogDepth, 0, 1000) / 1000.0;
     float fogStart2 = (maxFogStart - (fogDepthMultiplier * (maxFogStart - minFogStart))) * drawDistance2;
     float camToVertex = length(uboGlobal.cameraPos - vec3(position.x, (position.y + uboGlobal.cameraPos.y) / 2, position.z));
     float distance2 = max(camToVertex - fogStart2, 0) / max(drawDistance2 - fogStart2, 1);
-    float density = uboGlobal.fogDepth / 100.0;
+    float density = (uboGlobal.fogDepth / 100.0) * (1.0 - 0.75 * clarity);
     float distanceFogAmount2 = 1 - clamp(exp(-distance2 * density), 0, 1);
 
     // Combine distance fogs

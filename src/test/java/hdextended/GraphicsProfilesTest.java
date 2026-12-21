@@ -56,6 +56,7 @@ public class GraphicsProfilesTest {
 		var loaded = profiles.read(file);
 		assertEquals(profiles.snapshot(), loaded);
 		assertEquals("89", loaded.get("hdextended.waves"));
+		assertEquals("80", loaded.get("hdextended.horizonClarity"));
 		assertEquals("X4", loaded.get("hdextended.frameGeneration"));
 		assertTrue(loaded.containsKey("hd.drawDistance"));
 		assertTrue(loaded.size() > 60);

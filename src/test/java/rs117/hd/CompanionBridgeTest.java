@@ -29,7 +29,7 @@ public class CompanionBridgeTest {
 			.map(ConfigItem::keyName)
 			.collect(java.util.stream.Collectors.toSet());
 		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections", "naturalWater", "waves", "foam", "traceBed", "reconstruction", "frameGeneration",
-			"language", "customScale", "renderScale", "externalEnabled", "adaptiveFrames", "externalNeural", "neuralStrength", "externalAutoStart"), keys);
+			"language", "customScale", "renderScale", "horizonClarity", "externalEnabled", "adaptiveFrames", "externalNeural", "neuralStrength", "externalAutoStart"), keys);
 		HdExtendedConfig defaults = new HdExtendedConfig() {};
 		Assert.assertEquals(HdExtendedConfig.Preview.NORMAL, defaults.preview());
 		Assert.assertFalse(defaults.traceBed());

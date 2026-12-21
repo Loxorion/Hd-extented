@@ -62,13 +62,15 @@ public final class PresentationGpuCheck {
 			assertNotNull(context);
 			try {
 				assertTrue(wgl.wglMakeCurrent(dc, context));
-				assertTrue(GL.createCapabilities().OpenGL33);
+				rs117.hd.HdPlugin.GL_CAPS = GL.createCapabilities();
+				assertTrue(rs117.hd.HdPlugin.GL_CAPS.OpenGL33);
 				System.out.println(glGetString(GL_RENDERER));
 				BufferedImage image = args.length == 0 ? null : ImageIO.read(new File(args[0]));
 				if (args.length > 0 && (image == null || image.getWidth() < W || image.getHeight() < H))
 					throw new IllegalArgumentException("Provide a readable scene image of at least 768 x 512 pixels.");
 				new PresentationGpuCheck().check(image);
 			} finally {
+				rs117.hd.HdPlugin.GL_CAPS = null;
 				GL.setCapabilities(null);
 				wgl.wglMakeCurrent(null, null);
 				wgl.wglDeleteContext(context);
@@ -283,9 +285,87 @@ public final class PresentationGpuCheck {
 			checkLighting();
 			checkWater();
 			checkMaterial();
+			checkHorizon();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
+		}
+	}
+
+	private static String shaderBody(String path) throws Exception {
+		try (var input = PresentationGpuCheck.class.getResourceAsStream("/rs117/hd/" + path)) {
+			assertNotNull(path, input);
+			return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+				.replaceAll("(?m)^#(?:pragma|include).*", "");
+		}
+	}
+
+	private static void attach(int program, int type, String source) {
+		int shader = glCreateShader(type);
+		glShaderSource(shader, source);
+		glCompileShader(shader);
+		assertEquals(glGetShaderInfoLog(shader), GL_TRUE, glGetShaderi(shader, GL_COMPILE_STATUS));
+		glAttachShader(program, shader);
+		glDeleteShader(shader);
+	}
+
+	// Use the real 117 HD uniform layout and fog function. Each channel samples
+	// one distance, with the left and right pixels representing Compare mode.
+	private void checkHorizon() throws Exception {
+		var globals = new rs117.hd.opengl.uniforms.UBOGlobal();
+		int program = glCreateProgram();
+		try {
+			attach(program, GL_VERTEX_SHADER, "#version 330\nlayout(location=0) in vec2 p;\n"
+				+ "void main(){ gl_Position=vec4(p,0,1); }");
+			attach(program, GL_FRAGMENT_SHADER, "#version 330\n#define TILE_SIZE 128\n"
+				+ shaderBody("uniforms/global.glsl") + "\n" + shaderBody("utils/fog.glsl")
+				+ "\nout vec4 result;\nfloat fogAt(float d){return calculateFogAmount(uboGlobal.cameraPos+vec3(d*128,0,0));}\n"
+				+ "void main(){result=vec4(fogAt(10),fogAt(60),fogAt(90),fogAt(123));}");
+			glLinkProgram(program);
+			assertEquals(glGetProgramInfoLog(program), GL_TRUE, glGetProgrami(program, GL_LINK_STATUS));
+			glUseProgram(program);
+			glUniformBlockBinding(program, glGetUniformBlockIndex(program, "UBOGlobal"), 0);
+			glBindFramebuffer(GL_FRAMEBUFFER, output);
+			glViewport(0, 0, 2, 1);
+			glColorMask(true, true, true, true);
+			glDisable(GL_BLEND);
+			glDisable(GL_DEPTH_TEST);
+			glBindVertexArray(vao);
+			globals.initialize(0);
+			globals.drawDistance.set(184f);
+			globals.expandedMapLoadingChunks.set(5);
+			globals.sceneResolution.set(2, 1);
+			globals.cameraPos.set(20f * 128, 0f, 52f * 128);
+			globals.useFog.set(1);
+			globals.fogDepth.set(270f);
+			settings.preview = HdExtendedConfig.Preview.SPLIT;
+			globals.horizonClarity.set(pass.horizonClarity());
+			globals.compareHorizon.set(pass.compareHorizon() ? 1 : 0);
+			ByteBuffer pair = BufferUtils.createByteBuffer(8);
+			globals.upload();
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+			glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, pair);
+			assertEquals(0, pair.get(0));
+			assertEquals(0, pair.get(4));
+			assertEquals(255, pair.get(3) & 255);
+			assertEquals(255, pair.get(7) & 255);
+			assertTrue((pair.get(1) & 255) > (pair.get(5) & 255));
+			int original = pair.get(2) & 255, adjusted = pair.get(6) & 255;
+			assertEquals(238, original, 1);
+			assertTrue(adjusted > 0 && adjusted < 110);
+			System.out.printf("Horizon fog at 90 tiles: %d/255 -> %d/255; near and map edge unchanged%n", original, adjusted);
+			globals.horizonClarity.set(0f);
+			globals.upload();
+			glDrawArrays(GL_TRIANGLES, 0, 3);
+			glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, pair);
+			assertEquals(pair.getInt(0), pair.getInt(4));
+			assertEquals(GL_NO_ERROR, glGetError());
+		} finally {
+			settings.preview = HdExtendedConfig.Preview.NORMAL;
+			glUseProgram(0);
+			glDeleteProgram(program);
+			glBindVertexArray(0);
+			globals.destroy();
 		}
 	}
 

@@ -1039,8 +1039,7 @@ public class LegacyRenderer implements Renderer {
 					break;
 			}
 			fogDepth *= min(plugin.getDrawDistance(), 90) / 10.f;
-			plugin.uboGlobal.useFog.set(fogDepth > 0 ? 1 : 0);
-			plugin.uboGlobal.fogDepth.set(fogDepth);
+			plugin.updateDistanceFog(fogDepth);
 
 			plugin.uboGlobal.voidShader.set(environmentManager.getTargetEnvironment().voidShader ? 1 : 0);
 

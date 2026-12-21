@@ -2260,6 +2260,13 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		return new float[] { (float) t.getScaleX(), (float) t.getScaleY() };
 	}
 
+	public void updateDistanceFog(float fogDepth) {
+		uboGlobal.useFog.set(fogDepth > 0 ? 1 : 0);
+		uboGlobal.fogDepth.set(fogDepth);
+		uboGlobal.horizonClarity.set(scenePresentationEffect == null ? 0f : scenePresentationEffect.horizonClarity());
+		uboGlobal.compareHorizon.set(scenePresentationEffect != null && scenePresentationEffect.compareHorizon() ? 1 : 0);
+	}
+
 	public int getDrawDistance() {
 		return clamp(config.drawDistance(), 0, MAX_DISTANCE);
 	}

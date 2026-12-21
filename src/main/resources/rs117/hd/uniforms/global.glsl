@@ -38,6 +38,8 @@ layout(std140) uniform UBOGlobal {
 
     int useFog;
     float fogDepth;
+    float horizonClarity;
+    int compareHorizon;
     vec3 fogColor;
     float groundFogStart;
     float groundFogEnd;

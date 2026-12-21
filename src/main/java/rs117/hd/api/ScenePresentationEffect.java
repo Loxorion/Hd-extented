@@ -7,6 +7,10 @@ public interface ScenePresentationEffect {
 	/** Transient scene size override. The host still owns its buffers and UI. */
 	default float renderScale(float original, int viewportHeight) { return original; }
 
+	/** Distance fog only. Preserve ground fog, underwater materials and the scene boundary. */
+	default float horizonClarity() { return 0f; }
+	default boolean compareHorizon() { return false; }
+
 	/** Called with the modern scene draw framebuffer bound, after clearing the sky. */
 	void prepareScene(int sceneFramebuffer, int[] resolution, int samples, boolean perspective,
 		int originX, int originZ, float time, float[] lightDirection);
