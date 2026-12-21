@@ -69,8 +69,7 @@ static void testCapture(Gpu& gpu) {
     Display display(gpu,overlay.handle);
     require(WaitForSingleObject(display.ready.get(),1000)==WAIT_OBJECT_0,L"No initial presentation slot");
     check_bool(SetWindowPos(overlay.handle,HWND_BOTTOM,left,top,capture.width,capture.height,SWP_NOACTIVATE|SWP_SHOWWINDOW));
-    gpu.status(L"HD Extended test");
-    gpu.draw(display.view.get(),1,false,true);
+    gpu.draw(display.view.get(),1,0);
     check_hresult(display.chain->Present(1,0));
     check_hresult(DwmFlush());
     require(SendMessageW(overlay.handle,WM_NCHITTEST,0,0)==HTTRANSPARENT,L"Nontransparent hit test");
@@ -81,9 +80,9 @@ static void testCapture(Gpu& gpu) {
     Capture readback(verifier,overlay.handle);
     require(untilFrame(readback,verifier),L"Could not verify composed test output");
     auto composed=pixels(verifier,verifier.newer);
-    printf("Composed surface RGB %06x, HUD %06x\n",composed[composed.size()/2+50]&0xffffff,composed[0]&0xffffff);
+    printf("Composed surface RGB %06x, corner %06x\n",composed[composed.size()/2+50]&0xffffff,composed[0]&0xffffff);
     require((composed[composed.size()/2+50]&0xffffff)==sample,L"Composed output missing");
-    require((composed[0]&0xffffff)==0x0d161e,L"HUD missing");
+    require((composed[0]&0xffffff)==(input[0]&0xffffff),L"Unexpected status banner");
 
     // Capture the actual composed images, not just the shader's offscreen output.
     auto upload=[&](Texture& t,int shift) {
@@ -100,10 +99,10 @@ static void testCapture(Gpu& gpu) {
     Texture expected=gpu.texture(gpu.w,gpu.h);
     for(int i=1;i<=4;++i) {
         require(WaitForSingleObject(display.ready.get(),1000)==WAIT_OBJECT_0,L"Presentation stalled");
-        gpu.draw(expected.rtv.get(),i*.25f,false,false);
+        gpu.draw(expected.rtv.get(),i*.25f,0);
         auto reference=pixels(gpu,expected);
         require(reference!=composed,L"Same generated image twice");
-        gpu.draw(display.view.get(),i*.25f,false,false);
+        gpu.draw(display.view.get(),i*.25f,0);
         check_hresult(display.chain->Present(1,0));
         check_hresult(DwmFlush());
         for(int tries=0;tries<6;++tries) {
@@ -128,6 +127,14 @@ static int test() {
     require(control.apply(valid) && control.enabled && control.adaptive && control.loggedIn &&
         control.split && control.hud && control.factor==3 && std::abs(control.amount()-.72f)<.001f,L"Control packet");
     require(!control.apply(invalid),L"Invalid packet");
+    control.factor=4;
+    require(control.outputFps(240,180,1000)==240 && control.outputFps(150,30,1250)==120,L"Measured output");
+    require(control.outputFps(60,0,1000)==0,L"No synthetic frames");
+    control.hud=false;
+    require(control.outputFps(240,180,1000)==0,L"Hidden counter");
+    control.factor=1;
+    control.strength=0;
+    require(!control.capturing(),L"Idle capture");
     int sum=0;
     for(int i=0;i<150;++i) sum+=schedule.count(4,1./150,239,true);
     require(sum==239,L"Fractional frame rate");
@@ -152,7 +159,7 @@ static int test() {
     gpu.estimateMotion();
     Texture out=gpu.texture(gpu.w,gpu.h);
     for(int i=1;i<=4;++i) {
-        gpu.draw(out.rtv.get(),i*.25f,false,false);
+        gpu.draw(out.rtv.get(),i*.25f,0);
         auto actual=pixels(gpu,out);
         auto expected=frame(i*4);
         double err=0, nearest=0;
@@ -168,9 +175,9 @@ static int test() {
         if(i<4) require(err<nearest && actual!=a && actual!=b,L"Motion validation failed");
         else require(actual==b,L"Real frame mismatch");
     }
-    gpu.draw(out.rtv.get(),1,true,false);
+    gpu.draw(out.rtv.get(),1,1);
     require(pixels(gpu,out)!=b,L"Neural filter produced no change");
-    gpu.draw(out.rtv.get(),1,.65f,false,false,true);
+    gpu.draw(out.rtv.get(),1,.65f,false,true);
     auto split=pixels(gpu,out);
     int changed=0;
     for(UINT i=0;i<split.size();++i) {

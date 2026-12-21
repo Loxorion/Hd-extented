@@ -1,0 +1,250 @@
+package hdextended;
+
+import hdextended.HdExtendedConfig.Language;
+import hdextended.HdExtendedConfig.Portuguese;
+import java.awt.AWTEvent;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GridLayout;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import java.awt.event.ContainerEvent;
+import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.function.Consumer;
+import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.filechooser.FileSystemView;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.ConfigSection;
+import net.runelite.client.ui.PluginPanel;
+import rs117.hd.HdPluginConfig;
+
+/** RuneLite 1.13 uses static annotation labels. Scope the live translation to our own language row. */
+final class GraphicsPanel implements AutoCloseable {
+	private final HdExtendedConfig config;
+	private final ConfigManager manager;
+	private final GraphicsProfiles profiles;
+	private WeakReference<Container> panel = new WeakReference<>(null);
+	private boolean closed;
+	private final AWTEventListener added = event -> {
+		if (event.getID() != ContainerEvent.COMPONENT_ADDED) return;
+		Component child = ((ContainerEvent) event).getChild();
+		if (isLanguage(child)) SwingUtilities.invokeLater(() -> attach(child));
+	};
+
+	GraphicsPanel(HdExtendedConfig config, ConfigManager manager) {
+		this.config = config;
+		this.manager = manager;
+		profiles = new GraphicsProfiles(config, manager.getConfig(HdPluginConfig.class));
+	}
+
+	void start(Container window) {
+		Toolkit.getDefaultToolkit().addAWTEventListener(added, AWTEvent.CONTAINER_EVENT_MASK);
+		if (window != null) visit(window, child -> {
+			if (isLanguage(child)) attach(child);
+		});
+	}
+
+	private static boolean isLanguage(Component component) {
+		return component instanceof JComboBox && ((JComboBox<?>) component).getSelectedItem() instanceof Language;
+	}
+
+	private void attach(Component language) {
+		if (closed) return;
+		Container root = SwingUtilities.getAncestorOfClass(PluginPanel.class, language);
+		if (root == null) return;
+		panel = new WeakReference<>(root);
+		translate(root, config.language() == Language.PORTUGUESE, true);
+	}
+
+	void refresh() {
+		SwingUtilities.invokeLater(() -> {
+			Container root = panel.get();
+			if (!closed && root != null) translate(root, config.language() == Language.PORTUGUESE, true);
+		});
+	}
+
+	@Override public void close() {
+		closed = true;
+		Toolkit.getDefaultToolkit().removeAWTEventListener(added);
+		Container root = panel.get();
+		if (root != null) translate(root, false, false);
+		panel.clear();
+	}
+
+	private static void visit(Container root, Consumer<Component> fn) {
+		for (Component c : root.getComponents()) {
+			fn.accept(c);
+			if (c instanceof Container && !(c instanceof JComboBox || c instanceof AbstractButton || c instanceof JSpinner))
+				visit((Container) c, fn);
+		}
+	}
+
+	void translate(Container root, boolean pt, boolean active) {
+		visit(root, c -> {
+			if (c instanceof JButton) {
+				JButton button = (JButton) c;
+				if ("Reset".equals(button.getText()) || "Redefinir".equals(button.getText()))
+					button.setText(pt ? "Redefinir" : "Reset");
+				if ("Back".equals(button.getText()) || "Voltar".equals(button.getText()))
+					button.setText(pt ? "Voltar" : "Back");
+			}
+			if (!(c instanceof JLabel)) return;
+			JLabel label = (JLabel) c;
+			for (var field : HdExtendedConfig.class.getFields()) {
+				ConfigSection section = field.getAnnotation(ConfigSection.class);
+				if (section != null && rename(label, section.name(), section.description(),
+					field.getAnnotation(Portuguese.class), pt)) return;
+			}
+			for (Method m : HdExtendedConfig.class.getDeclaredMethods()) {
+				ConfigItem item = m.getAnnotation(ConfigItem.class);
+				if (item == null || !rename(label, item.name(), item.description(), m.getAnnotation(Portuguese.class), pt)) continue;
+				for (Component input : label.getParent().getComponents()) {
+					if (input instanceof JComboBox) {
+						JComboBox<?> box = (JComboBox<?>) input;
+						if (isLanguage(box)) buttons(label.getParent().getParent(), pt, active);
+						else localizeOptions(box, pt);
+					}
+				}
+				return;
+			}
+		});
+		root.revalidate();
+		root.repaint();
+	}
+
+	private static boolean rename(JLabel label, String name, String tip, Portuguese local, boolean pt) {
+		if (!name.equals(label.getText()) && !local.name().equals(label.getText())) return false;
+		label.setText(pt ? local.name() : name);
+		label.setToolTipText("<html>" + label.getText() + ":<br>" + (pt ? local.tip() : tip) + "</html>");
+		return true;
+	}
+
+	static String option(Object value, boolean pt) {
+		if (pt) {
+			if (value == HdExtendedConfig.Preview.SPLIT) return "Comparar";
+			if (value == HdExtendedConfig.FrameGeneration.OFF) return "Desligado";
+			if (value == HdExtendedConfig.Reconstruction.STANDARD) return "Padrão";
+			if (value == HdExtendedConfig.Reconstruction.NEURAL) return "Neural local";
+		}
+		return String.valueOf(value);
+	}
+
+	private static void localizeOptions(JComboBox<?> box, boolean pt) {
+		if (box.getClientProperty("hdextended.tip") == null) {
+			java.awt.event.ItemListener tip = e -> {
+				if (e.getStateChange() == java.awt.event.ItemEvent.SELECTED)
+					SwingUtilities.invokeLater(() -> box.setToolTipText(option(box.getSelectedItem(),
+						Boolean.TRUE.equals(box.getClientProperty("hdextended.pt")))));
+			};
+			box.addItemListener(tip);
+			box.putClientProperty("hdextended.tip", tip);
+		}
+		box.putClientProperty("hdextended.pt", pt);
+		box.setRenderer(new DefaultListCellRenderer() {
+			@Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
+				return super.getListCellRendererComponent(list, option(value, pt), index, selected, focus);
+			}
+		});
+		box.setPreferredSize(null);
+		box.setToolTipText(option(box.getSelectedItem(), pt));
+	}
+
+	private void buttons(Container section, boolean pt, boolean active) {
+		for (Component c : section.getComponents())
+			if ("hdextended.profiles".equals(c.getName())) section.remove(c);
+		if (!active) return;
+		JPanel grid = new JPanel(new GridLayout(2, 2, 4, 4));
+		grid.setName("hdextended.profiles");
+		String[] names = pt ? new String[]{"Salvar", "Carregar", "Importar…", "Exportar…"}
+			: new String[]{"Save", "Load", "Import…", "Export…"};
+		for (int i = 0; i < names.length; i++) {
+			JButton button = new JButton(names[i]);
+			boolean save = i == 0 || i == 3, local = i < 2;
+			button.addActionListener(e -> choose(button, pt, save, local));
+			grid.add(button);
+		}
+		section.add(grid);
+	}
+
+	private void choose(JButton owner, boolean pt, boolean save, boolean local) {
+		try {
+			Path documents = FileSystemView.getFileSystemView().getDefaultDirectory().toPath();
+			Path folder = local ? Files.createDirectories(documents.resolve("HD Extended")) : documents;
+			if (local && save) {
+				String name = JOptionPane.showInputDialog(owner, pt ? "Nome do perfil gráfico" : "Graphics profile name");
+				if (name == null || closed) return;
+				name = name.strip();
+				if (name.length() > 80 || !name.matches("[\\p{L}\\p{N}_-][\\p{L}\\p{N} _.-]*"))
+					throw new IOException("Invalid name");
+				Path target = folder.resolve(name + ".json");
+				boolean exists = Files.exists(target);
+				if (exists && !confirm(owner, (pt ? "Substituir " : "Replace ") + target.getFileName() + "?")) return;
+				profiles.save(target, exists);
+				return;
+			}
+			JFileChooser chooser = new JFileChooser(folder.toFile());
+			chooser.setDialogTitle("HD Extended • " + owner.getText());
+			chooser.setFileFilter(new FileNameExtensionFilter("HD Extended (*.json)", "json"));
+			chooser.setAcceptAllFileFilterUsed(false);
+			if (save) chooser.setSelectedFile(folder.resolve("HD Extended.json").toFile());
+			int result = save ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
+			if (closed || result != JFileChooser.APPROVE_OPTION) return;
+			Path file = chooser.getSelectedFile().toPath();
+			if (save) {
+				if (!file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+					file = file.resolveSibling(file.getFileName() + ".json");
+				boolean replace = Files.exists(file);
+				if (replace && !confirm(owner, (pt ? "Substituir " : "Replace ") + file.getFileName() + "?")) return;
+				profiles.save(file, replace);
+			} else {
+				var values = profiles.read(file);
+				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do HD Extended e do 117 HD?"
+					: "Apply HD Extended and 117 HD graphics settings?")) return;
+				profiles.apply(manager, values);
+				syncInputs();
+			}
+		} catch (RuntimeException | IOException e) {
+			JOptionPane.showMessageDialog(owner, save
+				? (pt ? "Não foi possível salvar o arquivo." : "Could not save the file.")
+				: (pt ? "Confira o arquivo e o formato do perfil gráfico." : "Check the graphics profile file and format."),
+				"HD Extended", JOptionPane.ERROR_MESSAGE);
+		}
+	}
+
+	private boolean confirm(Component parent, String message) {
+		return JOptionPane.showConfirmDialog(parent, message, "HD Extended", JOptionPane.YES_NO_OPTION)
+			== JOptionPane.YES_OPTION && !closed;
+	}
+
+	// The native config panel reads its values only when it is built.
+	private void syncInputs() {
+		Container root = panel.get();
+		if (root == null) return;
+		visit(root, c -> {
+			if (!(c instanceof JLabel)) return;
+			String name = ((JLabel) c).getText();
+			for (Method m : HdExtendedConfig.class.getDeclaredMethods()) {
+				ConfigItem item = m.getAnnotation(ConfigItem.class);
+				if (item == null || !(item.name().equals(name) || m.getAnnotation(Portuguese.class).name().equals(name))) continue;
+				try {
+					Object value = m.invoke(config);
+					for (Component input : c.getParent().getComponents()) {
+						if (input instanceof JComboBox) ((JComboBox<?>) input).setSelectedItem(value);
+						if (input instanceof JSpinner) ((JSpinner) input).setValue(value);
+						if (input instanceof JCheckBox) ((JCheckBox) input).setSelected((boolean) value);
+					}
+				} catch (ReflectiveOperationException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		});
+		refresh();
+	}
+}

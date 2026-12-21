@@ -6,14 +6,12 @@
 Texture2D<float4> older : register(t0);
 Texture2D<float4> newer : register(t1);
 Texture2D<float4> motion : register(t2);
-Texture2D<float4> hud : register(t3);
 SamplerState linearClamp : register(s0);
 cbuffer Display : register(b0) {
     float2 pixel;
     float phase;
     float detail;
-    float2 hudSize;
-    float2 spare;
+    float split;
 };
 
 struct Vertex { float4 pos : SV_Position; float2 uv : TEXCOORD; };
@@ -64,11 +62,8 @@ float pairY(float2 uv, float2 stepUV) {
 }
 float4 Output(Vertex v) : SV_Target {
     float2 uv = v.uv;
-    if (all(v.pos.xy < hudSize)) {
-        return float4(hud.Load(int3(int2(v.pos.xy), 0)).rgb, 1);
-    }
     float3 rgb = newer.SampleLevel(linearClamp, uv, 0).rgb;
-    if (spare.x > 0 && uv.x < 0.5) return float4(rgb, 1);
+    if (split > 0 && uv.x < 0.5) return float4(rgb, 1);
     float2 sampleAt = uv;
     if (phase < 1) {
         float2 guess = motion.SampleLevel(linearClamp, uv, 0).xy * pixel;

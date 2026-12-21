@@ -92,7 +92,7 @@ final class ExternalController implements AutoCloseable {
 				if (c == '\n') {
 					String message = line.toString();
 					line.setLength(0);
-					if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ")) post(message);
+					if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ") || message.startsWith("FPS ")) post(message);
 					else if (!message.isBlank()) log.debug("HD Extended display {}", message);
 				} else if (c != '\r' && line.length() < 200) {
 					line.append((char) c);

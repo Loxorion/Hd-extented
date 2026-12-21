@@ -1,0 +1,109 @@
+package hdextended;
+
+import hdextended.HdExtendedConfig.Language;
+import java.awt.Component;
+import java.awt.Container;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.*;
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigDescriptor;
+import net.runelite.client.config.ConfigManager;
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+
+public class GraphicsPanelTest {
+	private final ConfigManager settings = mock(ConfigManager.class);
+	private Language language = Language.ENGLISH;
+	private final HdExtendedConfig config = new HdExtendedConfig() {
+		@Override public Language language() { return language; }
+	};
+	private Container nativePanel;
+
+	// Exercise RuneLite's pinned ConfigPanel without starting a client or using a live profile.
+	private Container buildPanel() throws ReflectiveOperationException {
+		when(settings.getConfigDescriptor(config)).thenCallRealMethod();
+		when(settings.getConfiguration("hdextended", "preview")).thenReturn("NORMAL");
+		when(settings.getConfiguration("hdextended", "frameGeneration")).thenReturn("OFF");
+		when(settings.getConfiguration("hdextended", "reconstruction")).thenReturn("STANDARD");
+		when(settings.getConfiguration("hdextended", "language")).thenAnswer(i -> language.name());
+		String prefix = "net.runelite.client.plugins.config.";
+		Class<?> type = Class.forName(prefix + "ConfigPanel");
+		var constructor = type.getDeclaredConstructors()[0];
+		constructor.setAccessible(true);
+		Object[] args = new Object[constructor.getParameterCount()];
+		for (int i = 0; i < args.length; i++)
+			if (constructor.getParameterTypes()[i] == ConfigManager.class) args[i] = settings;
+		Container panel = (Container) constructor.newInstance(args);
+		Class<?> descriptor = Class.forName(prefix + "PluginConfigurationDescriptor");
+		var create = descriptor.getDeclaredConstructor(String.class, String.class, String[].class, Config.class, ConfigDescriptor.class);
+		create.setAccessible(true);
+		var init = type.getDeclaredMethod("init", descriptor);
+		init.setAccessible(true);
+		init.invoke(panel, create.newInstance("HD Extended", "DEV", new String[0], config, settings.getConfigDescriptor(config)));
+		return panel;
+	}
+
+	private void collect(Container root, List<String> strings) {
+		for (Component c : root.getComponents()) {
+			if (c instanceof JLabel) strings.add(((JLabel) c).getText());
+			if (c instanceof JButton) strings.add(((JButton) c).getText());
+			if (c instanceof Container) collect((Container) c, strings);
+		}
+	}
+
+	private JComboBox<?> findLanguage(Container root) {
+		for (Component c : root.getComponents()) {
+			if (c instanceof JComboBox && ((JComboBox<?>) c).getSelectedItem() instanceof Language)
+				return (JComboBox<?>) c;
+			if (c instanceof Container) {
+				var found = findLanguage((Container) c);
+				if (found != null) return found;
+			}
+		}
+		return null;
+	}
+
+	private void check(String... names) {
+		List<String> strings = new ArrayList<>();
+		collect(nativePanel, strings);
+		for (String name : names) assertTrue(name + " missing " + strings, strings.contains(name));
+	}
+
+	@Test public void nativePanelIsLocalizedWithoutChangingKeys() throws Exception {
+		assertEquals(Language.ENGLISH, new HdExtendedConfig() {}.language());
+		GraphicsPanel view = new GraphicsPanel(config, settings);
+		doAnswer(i -> {
+			language = Language.valueOf(i.getArgument(2));
+			view.refresh();
+			return null;
+		}).when(settings).setConfiguration(eq("hdextended"), eq("language"), anyString());
+		try {
+			SwingUtilities.invokeAndWait(() -> {
+				view.start(null);
+				try { nativePanel = buildPanel(); }
+				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Save", "Load", "Import…", "Export…");
+				findLanguage(nativePanel).setSelectedItem(Language.PORTUGUESE);
+				verify(settings).setConfiguration("hdextended", "language", "PORTUGUESE");
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				check("Idioma", "Água", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Mostrar FPS");
+				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
+				try { nativePanel = buildPanel(); }
+				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+			});
+			SwingUtilities.invokeAndWait(() -> {
+				check("Idioma", "Água", "Salvar", "Voltar");
+				findLanguage(nativePanel).setSelectedItem(Language.ENGLISH);
+			});
+			SwingUtilities.invokeAndWait(() -> check("Language", "Water", "Save", "Sharpness", "Show output FPS"));
+		} finally {
+			SwingUtilities.invokeAndWait(view::close);
+		}
+	}
+}

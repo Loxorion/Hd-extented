@@ -1,4 +1,4 @@
-# HD Extended 0.6.0
+# HD Extended 0.7.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -8,6 +8,21 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 - **117 HD** conserva os materiais, iluminação, sombras, ambientes e demais opções do projeto original.
 - **HD Extended** realça os detalhes e os volumes da cena, espalha o brilho das regiões claras e calcula sombras de contato. Desativar o complemento retorna à apresentação convencional do 117 HD.
+
+## Configurações e perfis
+
+Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
+
+O painel ativo mostra **HD Extended v0.7.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+
+| English | Português | Ação |
+| --- | --- | --- |
+| Save | Salvar | Salva um perfil com nome em `Documentos/HD Extended`. |
+| Load | Carregar | Abre a pasta dos perfis salvos para escolher um arquivo. |
+| Export… | Exportar… | Salva em JSON no local escolhido. |
+| Import… | Importar… | Valida o arquivo e pede confirmação antes de aplicar. |
+
+Os perfis incluem os efeitos do HD Extended, o multiplicador, o filtro neural e ajustes gráficos do 117 HD como distância, texturas, sombras, iluminação e ambiente. Ficam de fora idioma, ativação da captura, inicialização automática, localização, opções técnicas, credenciais e outros plugins. A importação atualiza apenas as chaves presentes no arquivo. Para desfazer uma troca de perfil, salve os ajustes atuais antes de carregar outro.
 
 ## Como comparar
 
@@ -31,10 +46,12 @@ Abra **HD Extended → Processamento externo → Ativar**. A primeira ativação
 | Multiplicador adaptativo | Usa a taxa de entrada e a frequência do monitor para calcular quantos quadros cabem. Desligar força o fator escolhido e pode aumentar o atraso. |
 | Filtro neural | Aplica o filtro de luminância local à captura, incluindo a interface. |
 | Intensidade neural | Ajustável de 0 a 100%, com padrão de 65%. |
-| Mostrar FPS | Mostra captura, saída e interpolação por segundo. |
+| Mostrar FPS | Mostra somente o FPS de saída no canto superior direito quando há interpolação. |
 | Inicialização automática | Restaura o estado de Ativar nas próximas sessões. Desligue para começar com a captura desativada. |
 
-**Ctrl + Alt + F12** encerra o componente. Para voltar, selecione Ativar novamente. Consulte os [atalhos e detalhes dos contadores](external/README.md).
+O [indicador colorido de captura do Windows](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.isborderrequired?view=winrt-26100) pode aparecer ao redor da janela. Para encerrar a captura, desmarque **External processing → Enable** ou **Processamento externo → Ativar**. A captura também para se a geração de quadros estiver desligada e o filtro estiver desligado ou em zero.
+
+**Ctrl + Alt + F12** encerra o componente. Para voltar, selecione Ativar novamente. Consulte os [atalhos e detalhes do contador](external/README.md).
 
 ### Água e traçado de raios
 
@@ -96,8 +113,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.6.0.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.6.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.7.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.7.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

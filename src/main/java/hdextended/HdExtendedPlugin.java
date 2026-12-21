@@ -2,6 +2,13 @@ package hdextended;
 
 import com.google.inject.Provides;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.client.events.PluginChanged;
+import net.runelite.client.plugins.PluginInstantiationException;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.fps.FpsPlugin;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
@@ -16,10 +23,11 @@ import net.runelite.client.plugins.PluginDescriptor;
 import rs117.hd.HdPlugin;
 import rs117.hd.api.ScenePresentationHost;
 
+@Slf4j
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "Water, lighting, FSR 1 and local frame interpolation for 117 HD",
+	description = "v" + HdExtendedConfig.VERSION + " • Requires active 117 HD. Water, lighting, FSR 1 and frame interpolation.",
 	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr", "fsr", "interpolation" },
 	enabledByDefault = false
 )
@@ -34,6 +42,10 @@ public class HdExtendedPlugin extends Plugin {
 	@Inject private Client client;
 	@Inject private Notifier notifier;
 	@Inject private ConfigManager settings;
+	@Inject private PluginManager plugins;
+	@Inject private OverlayManager overlays;
+	private OutputCounter counter;
+	private GraphicsPanel panel;
 	private static final String GROUP = "hdextended";
 	private volatile ExternalController display;
 	private volatile boolean loggedIn;
@@ -46,11 +58,46 @@ public class HdExtendedPlugin extends Plugin {
 
 	@Override
 	protected void startUp() {
+		if (!baseActive()) {
+			// RuneLite registers the plugin on the event bus after startUp returns.
+			SwingUtilities.invokeLater(this::disableCompanion);
+			return;
+		}
+		counter = new OutputCounter(client, overlays);
+		panel = new GraphicsPanel(config, settings);
+		var root = SwingUtilities.getRootPane(client.getCanvas());
+		panel.start(root == null ? null : root.getContentPane());
 		presentation = new ScenePresentation(config);
 		host.registerScenePresentationEffect(presentation);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		display = new ExternalController(this::onDisplayEvent);
 		applyProfile();
+	}
+
+	private boolean baseActive() {
+		return host instanceof HdPlugin && plugins.isPluginActive((HdPlugin) host)
+			&& plugins.isPluginEnabled((HdPlugin) host);
+	}
+
+	private void disableCompanion() {
+		if (!plugins.isPluginActive(this)) return;
+		plugins.setPluginEnabled(this, false);
+		try {
+			plugins.stopPlugin(this);
+		} catch (PluginInstantiationException e) {
+			log.warn("Failed to stop HD Extended", e);
+		}
+		notifier.notify(pt() ? "Ative o 117 HD antes do HD Extended." : "Enable 117 HD before HD Extended.");
+	}
+
+	private boolean pt() {
+		return config.language() == HdExtendedConfig.Language.PORTUGUESE;
+	}
+
+	@Subscribe
+	public void onPluginChanged(PluginChanged event) {
+		if (event.getPlugin() == host && !event.isLoaded()) disableCompanion();
+		if (event.getPlugin() instanceof FpsPlugin && counter != null) counter.nativeChanged(event.isLoaded());
 	}
 
 	private void applyProfile() {
@@ -64,17 +111,29 @@ public class HdExtendedPlugin extends Plugin {
 
 	private void refresh() {
 		ExternalController controller = display;
-		if (controller != null) controller.update(config, loggedIn);
+		if (controller == null) return;
+		controller.update(config, loggedIn);
+		if (!showOutput()) SwingUtilities.invokeLater(() -> {
+			if (counter != null && !showOutput()) counter.clear();
+		});
+	}
+
+	private boolean showOutput() {
+		return loggedIn && config.externalEnabled() && config.externalFps()
+			&& config.frameGeneration() != HdExtendedConfig.FrameGeneration.OFF;
 	}
 
 	@Subscribe
 	public void onProfileChanged(ProfileChanged event) {
+		if (panel != null) panel.refresh();
 		applyProfile();
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event) {
-		if (GROUP.equals(event.getGroup())) refresh();
+		if (!GROUP.equals(event.getGroup())) return;
+		if ("language".equals(event.getKey()) && panel != null) panel.refresh();
+		refresh();
 	}
 
 	@Subscribe
@@ -84,6 +143,10 @@ public class HdExtendedPlugin extends Plugin {
 	}
 
 	private void onDisplayEvent(String message) {
+		if (message.startsWith("FPS ")) {
+			if (counter != null && showOutput()) counter.sample(message.substring(4));
+			return;
+		}
 		switch (message) {
 			case "KEY 8":
 				settings.setConfiguration(GROUP, "externalEnabled", !config.externalEnabled());
@@ -103,11 +166,12 @@ public class HdExtendedPlugin extends Plugin {
 			case "EXIT":
 				settings.setConfiguration(GROUP, "externalEnabled", false);
 				if ("ERROR".equals(message))
-					notifier.notify("HD Extended desativou o processamento externo. Confira o log do DEV.");
+					notifier.notify(pt() ? "HD Extended desativou o processamento externo. Confira o log do DEV."
+						: "HD Extended disabled external processing. Check the DEV log.");
 				break;
 			default:
 				if (message.startsWith("KEY_BUSY "))
-					notifier.notify("HD Extended encontrou um atalho em uso. Ctrl+Alt+F" + message.substring(9));
+					notifier.notify((pt() ? "Atalho em uso. " : "Shortcut already in use. ") + "Ctrl+Alt+F" + message.substring(9));
 		}
 	}
 
@@ -116,6 +180,10 @@ public class HdExtendedPlugin extends Plugin {
 		ExternalController controller = display;
 		display = null;
 		if (controller != null) controller.close();
+		if (counter != null) counter.clear();
+		counter = null;
+		if (panel != null) panel.close();
+		panel = null;
 		if (presentation != null) {
 			host.unregisterScenePresentationEffect(presentation);
 			presentation = null;

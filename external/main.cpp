@@ -28,7 +28,6 @@ struct Capture {
     int width{}, height{};
     int64_t stamp{}, lastPacket{};
     double period{};
-    int packets{};
 
     Capture(Gpu& gpu, HWND source) {
         if (!GraphicsCaptureSession::IsSupported()) throw hresult_error(E_NOTIMPL,L"Captura indisponivel no Windows.");
@@ -68,7 +67,6 @@ struct Capture {
                 period=period==0?dt:0.85*period+0.15*dt;
             else period=0;
             lastPacket=time;
-            ++packets;
             frame=std::move(candidate);
         }
         if(!frame) return false;
@@ -166,6 +164,11 @@ struct Control {
         return true;
     }
 
+    bool capturing() const { return enabled && loggedIn && (factor>1 || amount()>0); }
+    int outputFps(int presented, int generated, ULONGLONG elapsed) const {
+        if(!capturing() || !hud || factor==1 || generated==0 || !elapsed) return 0;
+        return int((presented*1000ULL + elapsed/2)/elapsed);
+    }
     float amount() const { return neural ? strength/100.f : 0.f; }
 };
 
@@ -180,11 +183,15 @@ struct Session {
     bool allowed=false, visible=false;
     ULONGLONG last=0, statsStart=GetTickCount64(), started=statsStart;
 
-    ~Session() { ShowWindow(window.handle,SW_HIDE); }
+    void resetRate() {
+        puts("FPS 0");
+        statsStart=GetTickCount64();
+        presented=generated=0;
+    }
+    ~Session() { ShowWindow(window.handle,SW_HIDE); puts("FPS 0"); }
 
     explicit Session(HWND hwnd) : source(hwnd), capture(gpu,source),
         window(true,0,0,capture.width,capture.height),display(gpu,window.handle),hz(refreshRate(hwnd)) {
-        gpu.status(L"HD Externo   |   Iniciando...   |   Ctrl+Alt+F12 sai");
         printf("Captura da janela ativa: %u x %u, monitor %d Hz.\n",gpu.w,gpu.h,hz);
     }
 
@@ -195,6 +202,7 @@ struct Session {
         if(last && now-last>350 && visible) {
             ShowWindow(window.handle,SW_HIDE);
             visible=false;
+            resetRate();
         }
         HANDLE event = !allowed ? display.ready.get() : capture.signal->get();
         DWORD result=MsgWaitForMultipleObjectsEx(1,&event,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -218,18 +226,16 @@ struct Session {
             throw hresult_error(E_ABORT,L"Janela redimensionada. Retome com Ctrl+Alt+F8.");
         if(now-statsStart>=1000) {
             hz=refreshRate(source);
-            double s=(now-statsStart)*.001;
-            wchar_t text[128];
-            swprintf_s(text,L"%dx %ls  |  Entrada %.0f  Saida %.0f  Gerados %.0f  |  %ls",state.factor,state.adaptive?L"max":L"fixo",
-                capture.packets/s,presented/s,generated/s,state.amount()>0?L"Neural":L"Normal");
-            gpu.status(text);
+            printf("FPS %d\n",state.outputFps(presented,generated,now-statsStart));
             statsStart=now;
-            presented=generated=capture.packets=0;
+            presented=generated=0;
         }
         ++drawn;
-        gpu.draw(display.view.get(),float(drawn)/slots,state.amount(),state.hud,false,state.split);
-        check_hresult(display.chain->Present(1,0));
+        gpu.draw(display.view.get(),float(drawn)/slots,state.amount(),false,state.split);
+        HRESULT hr=display.chain->Present(1,0);
+        check_hresult(hr);
         allowed=false;
+        if(hr!=S_OK) { resetRate(); return; }
         ++presented;
         if(drawn<slots) ++generated;
         if(GetForegroundWindow()!=source) return;
@@ -273,9 +279,12 @@ static int managed(DWORD pid, bool probe) {
         while(bytes>=4) {
             BYTE data[4];
             DWORD n=0;
+            Control previous=state;
             if(!ReadFile(pipe,data,4,&n,nullptr) || n!=4 || !state.apply(data)) return 4;
             bytes-=4;
-            if(!state.enabled || !state.loggedIn) active.reset();
+            if(!state.capturing()) active.reset();
+            else if(active && (previous.factor!=state.factor || previous.hud!=state.hud || previous.adaptive!=state.adaptive))
+                active->resetRate();
             if(probe) printf("STATE %u %u %u\n",unsigned(data[1]),unsigned(state.factor),unsigned(state.strength));
         }
         MSG msg{};
@@ -292,7 +301,7 @@ static int managed(DWORD pid, bool probe) {
             } else { TranslateMessage(&msg); DispatchMessageW(&msg); }
         }
         HWND target=GetForegroundWindow();
-        if(probe || !state.enabled || !state.loggedIn || !ownedTarget(target,pid)) {
+        if(probe || !state.capturing() || !ownedTarget(target,pid)) {
             active.reset();
             failures=0;
             MsgWaitForMultipleObjectsEx(0,nullptr,60,QS_ALLINPUT,MWMO_INPUTAVAILABLE);

@@ -53,7 +53,7 @@ public class ExternalControllerTest {
 	@Test(timeout = 45000)
 	public void pipeRoundTripAndParentClosure() throws Exception {
 		assumeTrue(System.getProperty("os.name").startsWith("Windows"));
-		Path helper = Path.of("external/bin/HD-Extended-Externo.exe").toAbsolutePath();
+		Path helper = Path.of(System.getProperty("hdextended.display")).toAbsolutePath();
 		Process child = ExternalController.launch(helper, true);
 		try (var reply = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.US_ASCII))) {
 			assertEquals("READY 1", reply.readLine());

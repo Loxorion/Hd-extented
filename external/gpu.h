@@ -18,16 +18,15 @@ struct Texture {
 
 struct Gpu {
     static constexpr auto bgra = DXGI_FORMAT_B8G8R8A8_UNORM;
-    static constexpr UINT hudW=410, hudH=24;
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext> ctx;
     com_ptr<ID3D11VertexShader> triangle;
     com_ptr<ID3D11PixelShader> flow, output;
     com_ptr<ID3D11SamplerState> sampler;
     com_ptr<ID3D11Buffer> constants;
-    Texture older, newer, motion, hud;
+    Texture older, newer, motion;
     UINT w=0, h=0;
-    struct Settings { float dx, dy, phase, neural, hudWidth, hudHeight, pad[2]; };
+    struct Settings { float dx, dy, phase, neural, split, pad[3]; };
 
     Gpu() {
         D3D_FEATURE_LEVEL wanted = D3D_FEATURE_LEVEL_11_0;
@@ -52,7 +51,6 @@ struct Gpu {
         ctx->PSSetSamplers(0,1,&ss);
         auto cb=constants.get();
         ctx->PSSetConstantBuffers(0,1,&cb);
-        hud=texture(hudW,hudH);
     }
 
     Texture texture(UINT width, UINT height, DXGI_FORMAT fmt=bgra, UINT levels=1) {
@@ -76,50 +74,24 @@ struct Gpu {
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
 
-    void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool status, bool estimate=false, bool split=false) {
-        Settings config{1.f/w,1.f/h,phase,neural,status?float(hudW):0.f,status?float(hudH):0.f,{split?1.f:0.f,0.f}};
+    void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool estimate=false, bool split=false) {
+        Settings config{1.f/w,1.f/h,phase,neural,split?1.f:0.f,{}};
         ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
         D3D11_VIEWPORT vp{0,0,float(estimate?(w+7)/8:w),float(estimate?(h+7)/8:h),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->OMSetRenderTargets(1,&dst,nullptr);
         ctx->PSSetShader(estimate?flow.get():output.get(),nullptr,0);
         ID3D11ShaderResourceView* inputs[]={older.srv.get(),newer.srv.get(),
-            estimate?nullptr:motion.srv.get(),hud.srv.get()};
-        ctx->PSSetShaderResources(0,4,inputs);
+            estimate?nullptr:motion.srv.get()};
+        ctx->PSSetShaderResources(0,3,inputs);
         ctx->Draw(3,0);
-        ID3D11ShaderResourceView* clear[4]{};
-        ctx->PSSetShaderResources(0,4,clear);
+        ID3D11ShaderResourceView* clear[3]{};
+        ctx->PSSetShaderResources(0,3,clear);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
 
-    void estimateMotion() { draw(motion.rtv.get(),1,false,false,true); }
+    void estimateMotion() { draw(motion.rtv.get(),1,0,true); }
 
-    void status(const wchar_t* text) {
-        BITMAPINFO info{};
-        auto& bi=info.bmiHeader;
-        bi.biSize=sizeof(bi); bi.biWidth=hudW; bi.biHeight=-LONG(hudH);
-        bi.biPlanes=1; bi.biBitCount=32; bi.biCompression=BI_RGB;
-        void* bits=nullptr;
-        HDC dc=CreateCompatibleDC(nullptr);
-        HBITMAP bmp=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
-        if(dc && bmp && bits) {
-            auto old=SelectObject(dc,bmp);
-            auto font=CreateFontW(-15,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-            auto prior=SelectObject(dc,font);
-            SetBkColor(dc,RGB(13,22,30));
-            SetTextColor(dc,RGB(131,245,212));
-            RECT bounds{0,0,hudW,hudH};
-            ExtTextOutW(dc,8,2,ETO_OPAQUE,&bounds,text,UINT(wcslen(text)),nullptr);
-            GdiFlush();
-            ctx->UpdateSubresource(hud.data.get(),0,nullptr,bits,hudW*4,0);
-            SelectObject(dc,prior);
-            DeleteObject(font);
-            SelectObject(dc,old);
-        }
-        if(bmp) DeleteObject(bmp);
-        if(dc) DeleteDC(dc);
-    }
 };
 
 // Own composition target. No access to the game's OpenGL context or swap chain.
