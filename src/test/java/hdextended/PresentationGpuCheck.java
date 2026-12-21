@@ -25,7 +25,10 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
-		int mist, start = 28;
+		int mist, start = 28, clouds, wetness, cinematic;
+		public int volumetricClouds() { return clouds; }
+		public int wetSurfaces() { return wetness; }
+		public int cinematicLighting() { return cinematic; }
 		public int softMist() { return mist; }
 		public int mistStart() { return start; }
 		boolean trace;
@@ -292,10 +295,98 @@ public final class PresentationGpuCheck {
 			checkRefractionOcclusion();
 			checkMist();
 			checkHorizon();
+			checkWeather();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
 		}
+	}
+
+	private void checkWeather() throws Exception {
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glClearColor(.28f, .43f, .62f, 1f);
+		glClearDepth(0);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		pass.setAtmosphere(new float[]{ .28f, .43f, .62f });
+		settings.clouds = 100;
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 3200 * 128, 3200 * 128, 0,
+			new float[]{ .3f, -.9f, .3f });
+		ByteBuffer sky = original();
+		ByteBuffer cloudy = measure("volumetric-clouds", sky, true);
+		assertEquals(rgb(sky, 0), rgb(cloudy, 0));
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W / 4, 3 * H / 4, W / 2, H / 4);
+		glClearDepth(.6);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+		assertTrue(draw(true));
+		ByteBuffer blocked = BufferUtils.createByteBuffer(W * H * 4);
+		glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, blocked);
+		int foreground = ((H - 12) * W + W / 2) * 4;
+		assertEquals(rgb(sky, foreground), rgb(blocked, foreground));
+		settings.clouds = 0;
+		pass.setAtmosphere(null);
+		settings.wetness = 100;
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 0, 0, 0,
+			new float[]{ .3f, -.9f, .3f });
+		glClearBufferfv(GL_COLOR, 0, new float[]{ .9f, .1f, .1f, 1 });
+		glClearDepth(.5 + 50.0 / 850);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		for (int y = 0; y < H / 3; y++) {
+			double z = 160.0 * H / (H * .5 - y - .5);
+			if (z >= 850) break;
+			glScissor(0, y, W, 1);
+			glClearDepth(.5 + 50.0 / z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR, 0, new float[]{ .55f, .5f, .4f, 1 });
+			glScissor(0, y, W / 2, 1);
+			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
+		}
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer dry = original();
+		ByteBuffer wet = measure("wet-terrain", dry, true);
+		assertEquals(rgb(dry, (80 * W + W / 4) * 4), rgb(wet, (80 * W + W / 4) * 4));
+		assertNotEquals(rgb(dry, (80 * W + 3 * W / 4) * 4), rgb(wet, (80 * W + 3 * W / 4) * 4));
+		assertEquals(rgb(dry, foreground), rgb(wet, foreground));
+		int reflectedPixels = 0;
+		for (int y = 12; y < 110; y++) {
+			for (int x = W / 2 + 4; x < W - 4; x++) {
+				int k = (y * W + x) * 4;
+				int red = (wet.get(k) & 255) - (wet.get(k + 1) & 255);
+				int originalRed = (dry.get(k) & 255) - (dry.get(k + 1) & 255);
+				if (red > originalRed + 8) reflectedPixels++;
+			}
+		}
+		assertTrue("wet terrain reflects the red wall", reflectedPixels > 30);
+		System.out.printf("Wet terrain: %d pixels reflect red wall; existing water and vertical foreground unchanged%n", reflectedPixels);
+		settings.wetness = 0;
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 0, 0, 0, new float[]{0,-1,0});
+		assertFalse(draw(true));
+		settings.cinematic = 100;
+		measure("cinematic-lighting", dry, false);
+		glBindFramebuffer(GL_FRAMEBUFFER, scene);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(0, H / 2, W, H / 2);
+		glClearDepth(0);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR, 0, new float[]{ .75f, .83f, .92f, 1 });
+		glDisable(GL_SCISSOR_TEST);
+		pass.setAtmosphere(new float[]{ .28f, .43f, .62f });
+		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 0, 0, 0,
+			new float[]{ 0, -.2f, .98f });
+		ByteBuffer shaftsBase = original();
+		ByteBuffer graded = measure("cinematic-grade", shaftsBase, false);
+		ByteBuffer shafts = measure("cinematic-sun-scattering", graded, true);
+		int edge = ((H / 2 - 16) * W + W / 2) * 4;
+		assertTrue("visible sunlight scatters along the foreground edge",
+			(shafts.get(edge + 1) & 255) > (graded.get(edge + 1) & 255));
+		pass.setAtmosphere(null);
+		settings.cinematic = 0;
+		assertFalse(draw(true));
 	}
 
 	private int mistSample(double tiles, int x) {

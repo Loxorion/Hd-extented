@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.8.3";
+	String VERSION = "0.9.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -273,6 +273,31 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(keyName = "externalAutoStart", name = "Auto start", position = 5, section = EXTERNAL,
 		description = "Remembers Enable when restarting DEV. Capture starts only after login.")
 	default boolean externalAutoStart() { return true; }
+
+	@Portuguese(name = "Atmosfera e clima", tip = "Nuvens volumétricas, solo molhado e iluminação cinematográfica.")
+	@ConfigSection(name = "Atmosphere and weather", description = "Volumetric clouds, wet terrain and cinematic lighting.", position = 9)
+	String ATMOSPHERE = "atmosphere";
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Nuvens volumétricas", tip = "Densidade das nuvens tridimensionais animadas no céu. Zero desliga. Requer céu 117 HD e perspectiva.")
+	@ConfigItem(keyName = "volumetricClouds", name = "Volumetric clouds", section = ATMOSPHERE, position = 0,
+		description = "Density of animated volumetric sky clouds. Zero disables. Requires the 117 HD sky and perspective.")
+	default int volumetricClouds() { return 45; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Solo molhado e poças", tip = "Escurece o terreno úmido e cria poças em áreas planas, com brilho e reflexos visíveis na tela. Zero desliga.")
+	@ConfigItem(keyName = "wetSurfaces", name = "Wet terrain and puddles", section = ATMOSPHERE, position = 1,
+		description = "Darkens damp terrain and creates puddles on flatter ground, with specular light and screen-space reflections. Zero disables.")
+	default int wetSurfaces() { return 30; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Iluminação cinematográfica", tip = "Ajusta contraste, luzes quentes e sombras frias, com brilho suave nas regiões iluminadas. Zero desliga.")
+	@ConfigItem(keyName = "cinematicLighting", name = "Cinematic lighting", section = ATMOSPHERE, position = 2,
+		description = "Adjusts contrast, warm highlights, cool shadows and soft highlight glow. Zero disables.")
+	default int cinematicLighting() { return 45; }
 
 	@Portuguese(name = "Água", tip = "Material, ondas e reflexos em perspectiva")
 	@ConfigSection(name = "Water", description = "Water surface, waves and reflections in perspective.", position = 8)

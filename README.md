@@ -1,4 +1,4 @@
-# HD Extended 0.8.3
+# HD Extended 0.9.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.8.3**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.9.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -61,6 +61,16 @@ Em **Resolução e qualidade** (*Resolution and quality*), comece com estes valo
 | Início da névoa · Mist start | 28 | Distância horizontal em quadrados a partir da câmera. Aumente para manter mais terreno próximo nítido. |
 
 Para manter a névoa original, zere **Visibilidade ao longe** e **Névoa suave**. A camada extra depende da profundidade da cena no renderizador moderno em perspectiva. Ela fica desativada debaixo d'água e em cenas com o céu original do jogo. O cliente e o 117 HD continuam responsáveis pelo alcance da interação, pela distância de visão e pelo carregamento de regiões. O complemento não amplia as áreas clicáveis.
+
+### Atmosfera e clima (0.9.0)
+
+Os controles de **Atmosphere and weather** incluem nuvens volumétricas (45%), solo molhado e poças (30%) e iluminação cinematográfica (45%). Cada intensidade pode ser zerada. Os perfis e predefinições incluem os novos efeitos.
+
+- Nuvens volumétricas integram densidade e iluminação em uma camada 3D acima do mapa, com movimento suave e composição sobre o céu do 117 HD.
+- As superfícies contínuas identificadas pela profundidade recebem umidade variável em coordenadas do mapa. Áreas planas acumulam poças com brilho e reflexos em espaço de tela. São efeitos visuais, controlados manualmente. A máscara de água existente protege a água natural; a seleção do terreno é geométrica e pode incluir superfícies horizontais de objetos grandes.
+- A iluminação cinematográfica aplica contraste tonal, sombras frias, realces quentes, brilho suave e dispersão de luz solar estimada pelo céu visível, antes da interface.
+
+Nuvens e poças requerem perspectiva moderna. Nuvens também requerem o céu 117 HD. Os reflexos dependem da geometria visível na tela. Use **Comparar** para avaliar os efeitos e reduza as intensidades se necessário.
 
 ### FPS do jogo
 
@@ -185,8 +195,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.8.3.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.8.3.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.9.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.9.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

@@ -56,6 +56,9 @@ public class GraphicsProfilesTest {
 		var loaded = profiles.read(file);
 		assertEquals(profiles.snapshot(), loaded);
 		assertEquals("89", loaded.get("hdextended.waves"));
+		assertEquals("45", loaded.get("hdextended.volumetricClouds"));
+		assertEquals("30", loaded.get("hdextended.wetSurfaces"));
+		assertEquals("45", loaded.get("hdextended.cinematicLighting"));
 		assertEquals("80", loaded.get("hdextended.horizonClarity"));
 		assertEquals("18", loaded.get("hdextended.softMist"));
 		assertEquals("28", loaded.get("hdextended.mistStart"));

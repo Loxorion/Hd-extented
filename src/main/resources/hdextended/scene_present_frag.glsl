@@ -284,6 +284,8 @@ float mistOpacity(vec3 world) {
     return 1.0 - exp(-0.55 * mistParams.x * reach * layer * height);
 }
 
+#include <weather.glsl>
+
 void main() {
     vec4 center = scene(fUv);
     if (preview == SPLIT) {
@@ -305,7 +307,10 @@ void main() {
     vec3 bounce = vec3(0.0);
     vec4 reflection = vec4(0.0);
     float mist = 0.0;
-    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x > 0.0) {
+    bool sky = false;
+    vec3 ground = center.rgb;
+    bool damp = false;
+    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x + weather.y > 0.0) {
         ivec2 size = textureSize(sceneDepth, 0);
         ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
         vec3 world;
@@ -313,6 +318,10 @@ void main() {
             if (mistParams.x > 0.0)
                 mist = mistOpacity(world);
             vec3 view = normalize(cameraPosition - world);
+            if (weather.y > 0.0 && texelFetch(waterCoverage, pixel, 0).r < 0.05) {
+                ground = wetGround(center.rgb, pixel, world, view);
+                damp = true;
+            }
             if (contactOcclusion + indirectLight > 0.0) {
                 gatherLighting(pixel, world, view, shadow, bounce);
                 shadow *= contactOcclusion;
@@ -334,6 +343,8 @@ void main() {
                 if (waterReflections > 0.0)
                     reflection = traceWater(world, view, normal, water, footprint);
             }
+        } else if (weather.x > 0.0 && texelFetch(sceneDepth, pixel, 0).r == 0.0) {
+            sky = true;
         }
     }
     vec3 result = center.rgb;
@@ -376,7 +387,11 @@ void main() {
         result = clamp(surface + (result - center.rgb) * (1.0 - 0.6 * water * naturalWater), 0.0, 1.0);
     if (reflection.a > 0.0)
         result = mix(result, reflection.rgb, reflection.a * waterReflections);
+    if (damp)
+        result = clamp(result + ground - center.rgb, 0.0, 1.0);
     if (mist > 0.0)
         result = sqrt(mix(result * result, clamp(mistColor, 0.0, 1.0), mist));
+    if (sky) result = volumetricSky(result);
+    if (weather.z > 0.0) result = cinematicGrade(result);
     FragColor = vec4(result, center.a);
 }

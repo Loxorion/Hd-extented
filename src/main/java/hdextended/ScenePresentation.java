@@ -25,6 +25,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final WaterBed bed = new WaterBed();
 	private int originX, originZ;
 	private float time;
+	private static final float[] NO_HORIZON = new float[3];
 	private final float[] mistColor = new float[3];
 	private boolean hasHorizon;
 	private final float[] sunlight = { 0, -1, 0 };
@@ -209,7 +210,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.time = time;
 		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
 		boolean material = config.naturalWater() > 0;
-		boolean wantsWater = material || config.waterReflections() > 0;
+		boolean wantsWater = material || config.waterReflections() > 0 || config.wetSurfaces() > 0;
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
 		bed.begin(material && water.ready());
@@ -237,14 +238,18 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int waves = percent(config.waves());
 		int foam = percent(config.foam());
 		int mist = hasSceneDepth && hasHorizon ? percent(config.softMist()) : 0;
-		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist > 0;
+		int clouds = hasSceneDepth && hasHorizon ? percent(config.volumetricClouds()) : 0;
+		int wetness = hasSceneDepth && water.ready() ? percent(config.wetSurfaces()) : 0;
+		int cinematic = percent(config.cinematicLighting());
+		boolean lightShafts = hasSceneDepth && hasHorizon && cinematic > 0;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds + wetness > 0 || lightShafts;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
 			method = HdExtendedConfig.Reconstruction.LANCZOS;
 		if (method == HdExtendedConfig.Reconstruction.LANCZOS && resolution[0] >= viewport[2] && resolution[1] >= viewport[3])
 			method = HdExtendedConfig.Reconstruction.STANDARD;
-		boolean colorEffects = sharpness + clarity + bloom > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
+		boolean colorEffects = sharpness + clarity + bloom + cinematic > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
 		if (!colorEffects && !needsDepth && preview == Preview.NORMAL) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
@@ -290,7 +295,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (reflections + material > 0 && (!useDepth || !water.resolve(resolution))) {
+		if (reflections + material + wetness > 0 && (!useDepth || !water.resolve(resolution))) {
+			wetness = 0;
 			material = 0;
 			reflections = 0;
 		}
@@ -308,7 +314,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glBindTexture(GL_TEXTURE_2D, colorTexture);
 		// Use a bounded pyramid for broad detail and glow. Level zero always uses
 		// the same scaling filter as 117 HD, even when downsampling the scene.
-		boolean pyramid = clarity > 0 || bloom > 0;
+		boolean pyramid = clarity > 0 || bloom > 0 || cinematic > 0;
 		int minFilter = filter;
 		if (pyramid) {
 			glGenerateMipmap(GL_TEXTURE_2D);
@@ -331,8 +337,10 @@ public class ScenePresentation implements ScenePresentationEffect {
 			program.outputSize.set(viewport[2], viewport[3]);
 		program.hasBed.set(material > 0 && bed.bind());
 		program.mistParams.set(useDepth ? mist / 100f : 0f, Math.max(5, Math.min(120, config.mistStart())));
-		if (mist > 0) program.mistColor.set(mistColor);
-		if (material + reflections + mist > 0) {
+		program.weather.set(useDepth ? clouds / 100f : 0f, wetness / 100f, cinematic / 100f);
+		program.lightShafts.set(useDepth && lightShafts);
+		if (mist + clouds + wetness > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
+		if (material + reflections + mist + clouds + wetness > 0 || lightShafts) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
 			program.sunlight.set(sunlight);
@@ -382,6 +390,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		private final Uniform1f material = addUniform1f("naturalWater");
 		private final Uniform3f waterParams = addUniform3f("waterParams");
 		private final Uniform2f origin = addUniform2f("worldOrigin");
+		private final UniformBool lightShafts = addUniformBool("lightShafts");
+		private final Uniform3f weather = addUniform3f("weather");
 		private final Uniform2f mistParams = addUniform2f("mistParams");
 		private final Uniform3f mistColor = addUniform3f("mistColor");
 		private final Uniform3f sunlight = addUniform3f("sunlight");
