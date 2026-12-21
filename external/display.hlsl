@@ -71,6 +71,51 @@ float4 Flow(Vertex v) : SV_Target {
     return float4(d, 1 - smoothstep(0.04, 0.15, score), 1);
 }
 
+// Compare candidates across a larger footprint than the last flow level.
+// Repeated patterns often match a single patch at the wrong displacement.
+float matchCost(float2 uv, float2 displacement, float4 fine, float4 wide) {
+    float2 q = uv + displacement * pixel;
+    float4 narrowError = abs(fine - patch4(older, q, 0));
+    float4 wideError = abs(wide - patch4(older, q, 2));
+    return dot(narrowError, 0.15) + dot(wideError, 0.10);
+}
+
+// During a camera pan, nearby blocks see the same landscape. Recheck their
+// motion against this block, rather than averaging incompatible vectors.
+float4 Refine(Vertex v) : SV_Target {
+    float2 uv = v.uv;
+    int2 cell = int2(v.pos.xy);
+    float4 initial = motion.Load(int3(cell,0));
+    if (initial.w == 0) return 0;
+    float4 fine = patch4(newer, uv, 0);
+    float4 wide = patch4(newer, uv, 2);
+    float still = matchCost(uv, 0, fine, wide);
+    float2 best = 0;
+    float error = still;
+    uint width, height;
+    motion.GetDimensions(width,height);
+    // Check the current block first, then the surrounding blocks and a
+    // wider ring. Stop immediately for an exact translation.
+    [loop] for (uint i=0; i<49 && error>0.0005; ++i) {
+        uint index = i == 0 ? 24 : (i == 24 ? 0 : i);
+        int2 step = int2(index%7,index/7)-3;
+        step += int2(abs(step.x)==3,abs(step.y)==3) * int2(sign(step));
+        int2 at = clamp(cell + step, 0, int2(width,height)-1);
+        float2 d = motion.Load(int3(at,0)).xy;
+        if (all(d==best) || all(d==0)) continue;
+        float2 q = uv + d*pixel;
+        if (any(q<=0) || any(q>=1) || protectedUi(q)) continue;
+        float score = matchCost(uv,d,fine,wide);
+        if (score < error) {
+            error = score;
+            best = d;
+        }
+    }
+    float reliability = (1-smoothstep(0.025,0.085,error)) *
+                        smoothstep(0.001,0.008,still-error);
+    return float4(best, reliability, 1);
+}
+
 float pairY(float2 uv, float2 stepUV) {
     return 0.5 * luma(newer.SampleLevel(linearClamp, uv-stepUV, 0).rgb +
                       newer.SampleLevel(linearClamp, uv+stepUV, 0).rgb);
@@ -81,26 +126,32 @@ float4 Output(Vertex v) : SV_Target {
     if (protectedUi(uv) || (split > 0 && uv.x < 0.5)) return float4(rgb, 1);
     float2 sampleAt = uv;
     [branch] if (phase < 1) {
-        float2 guess = motion.SampleLevel(linearClamp, uv, 0).xy * pixel;
-        float3 f = motion.SampleLevel(linearClamp, uv - (1-phase)*guess, 0).xyz;
+        // Use the nearest motion at discontinuities. A bilinear average of
+        // a tree and the ground can put an edge where neither frame had one.
+        uint width, height;
+        motion.GetDimensions(width,height);
+        float2 size = float2(width, height);
+        float3 f = motion.Load(int3(int2(uv*size),0)).xyz;
+        float2 estimate = uv - (1-phase)*f.xy*pixel;
+        int2 cell = clamp(int2(estimate*size),0,int2(width,height)-1);
+        float3 refined = motion.Load(int3(cell,0)).xyz;
+        if (length(f.xy-refined.xy) <= 2.0 || refined.z > f.z)
+            f = refined;
         float2 from = uv + phase*f.xy*pixel;
         float2 to = uv - (1-phase)*f.xy*pixel;
-        if (protectedUi(from) || protectedUi(to)) return float4(rgb, 1);
-        float3 a = older.SampleLevel(linearClamp, from, 0).rgb;
-        float3 b = newer.SampleLevel(linearClamp, to, 0).rgb;
-        float3 prior = older.SampleLevel(linearClamp, uv, 0).rgb;
-        float3 delta = abs(a-b);
-        float2 border = min(min(from, to), 1-max(from, to));
-        float confidence = f.z * smoothstep(0, 0.002, min(border.x, border.y));
-        confidence *= 1 - smoothstep(0.10, 0.32, max(delta.r,max(delta.g,delta.b)));
-        // Never move identical pixels, including menus and chat.
-        if (any(abs(rgb-prior) > 0.007)) {
-            // Favor the new sample at disocclusions and abrupt cuts. Pulling
-            // an unrelated old silhouette forward creates a second edge.
-            float mismatch = max(delta.r, max(delta.g, delta.b));
-            float3 fallback = phase < 0.5 && mismatch < 0.12 && f.z > 0.4 ? prior : rgb;
-            rgb = lerp(fallback, lerp(a,b,phase), confidence);
-            sampleAt = lerp(uv,to,confidence);
+        if (f.z > 0.35 && all(min(from,to)>=pixel*0.5) && all(max(from,to)<=1-pixel*0.5)
+                && !protectedUi(from) && !protectedUi(to)) {
+            float3 a = older.SampleLevel(linearClamp, from, 0).rgb;
+            float3 b = newer.SampleLevel(linearClamp, to, 0).rgb;
+            float3 delta = abs(a-b);
+            // Only transport a verified current sample. The old frame is a
+            // correspondence check, never a second layer of color or detail.
+            float context = abs(luma(older.SampleLevel(linearClamp, from, 1).rgb) -
+                                luma(newer.SampleLevel(linearClamp, to, 1).rgb));
+            if (context < 0.08 && max(delta.r,max(delta.g,delta.b)) <= 0.035 + 0.075*f.z) {
+                rgb = b;
+                sampleAt = to;
+            }
         }
     }
     [branch] if (detail > 0) {

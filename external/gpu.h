@@ -4,6 +4,7 @@
 #include <dcomp.h>
 #include "bin/vertex.h"
 #include "bin/flow.h"
+#include "bin/refine.h"
 #include "bin/output.h"
 
 using winrt::com_ptr;
@@ -32,14 +33,14 @@ struct Gpu {
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext> ctx;
     com_ptr<ID3D11VertexShader> triangle;
-    com_ptr<ID3D11PixelShader> flow, output;
+    com_ptr<ID3D11PixelShader> flow, refine, output;
     com_ptr<ID3D11SamplerState> sampler;
     com_ptr<ID3D11Buffer> constants, interfaceBuffer;
     struct InterfaceData {
         float originX{}, originY{}, scaleX{}, scaleY{};
         UINT rows[80][4]{};
     };
-    Texture older, newer, motion;
+    Texture older, newer, motion, candidates;
     UINT w=0, h=0;
     struct Settings { float dx, dy, phase, neural, split, pad[3]; };
 
@@ -49,6 +50,7 @@ struct Gpu {
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,&wanted,1,D3D11_SDK_VERSION,device.put(),nullptr,ctx.put()));
         check_hresult(device->CreateVertexShader(vertexCode,sizeof vertexCode,nullptr,triangle.put()));
         check_hresult(device->CreatePixelShader(flowCode,sizeof flowCode,nullptr,flow.put()));
+        check_hresult(device->CreatePixelShader(refineCode,sizeof refineCode,nullptr,refine.put()));
         check_hresult(device->CreatePixelShader(outputCode,sizeof outputCode,nullptr,output.put()));
         D3D11_SAMPLER_DESC s{};
         s.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -92,6 +94,7 @@ struct Gpu {
         ctx->UpdateSubresource(interfaceBuffer.get(),0,nullptr,&blank,0,0);
         older=texture(w,h,bgra,6);
         newer=texture(w,h,bgra,6);
+        candidates=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
 
@@ -109,20 +112,25 @@ struct Gpu {
         ctx->UpdateSubresource(interfaceBuffer.get(),0,nullptr,&data,0,0);
     }
 
-    void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool estimate=false, bool split=false) {
+    void renderPass(ID3D11RenderTargetView* dst, ID3D11PixelShader* shader,
+                    ID3D11ShaderResourceView* vectors, float phase, float neural, bool split) {
+        bool estimate=shader!=output.get();
         Settings config{1.f/w,1.f/h,phase,neural,split?1.f:0.f,{}};
         ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
         D3D11_VIEWPORT vp{0,0,float(estimate?(w+7)/8:w),float(estimate?(h+7)/8:h),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->OMSetRenderTargets(1,&dst,nullptr);
-        ctx->PSSetShader(estimate?flow.get():output.get(),nullptr,0);
-        ID3D11ShaderResourceView* inputs[]={older.srv.get(),newer.srv.get(),
-            estimate?nullptr:motion.srv.get()};
+        ctx->PSSetShader(shader,nullptr,0);
+        ID3D11ShaderResourceView* inputs[]={older.srv.get(),newer.srv.get(),vectors};
         ctx->PSSetShaderResources(0,3,inputs);
         ctx->Draw(3,0);
         ID3D11ShaderResourceView* clear[3]{};
         ctx->PSSetShaderResources(0,3,clear);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+
+    void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool split=false) {
+        renderPass(dst,output.get(),motion.srv.get(),phase,neural,split);
     }
 
     void estimateMotion() {
@@ -133,7 +141,8 @@ struct Gpu {
                 input->needsMips=false;
             }
         }
-        draw(motion.rtv.get(),1,0,true);
+        renderPass(candidates.rtv.get(),flow.get(),nullptr,1,0,false);
+        renderPass(motion.rtv.get(),refine.get(),candidates.srv.get(),1,0,false);
     }
 
 };

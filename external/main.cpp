@@ -347,7 +347,7 @@ struct Session {
             presented=generated=0;
         }
         ++drawn;
-        gpu.draw(display.view.get(),float(drawn)/slots,state.amount(),false,state.split);
+        gpu.draw(display.view.get(),float(drawn)/slots,state.amount(),state.split);
         HRESULT hr=display.chain->Present(1,0);
         check_hresult(hr);
         allowed=false;

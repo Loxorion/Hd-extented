@@ -231,6 +231,59 @@ static void test4k(Gpu& gpu) {
     }
 }
 
+// Moving textured terrain, thin rails, dark trunks and a stationary foreground.
+// Each intermediate position is analytically known, including newly revealed sky.
+static void testScrolling(Gpu& gpu) {
+    constexpr int w=640,h=352;
+    gpu.resize(w,h);
+    Texture out=gpu.texture(w,h);
+    auto landscape=[](int dx,int dy) {
+        std::vector<UINT> data(w*h);
+        for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+            int u=x-dx+200,v=y-dy+200;
+            int trunk=(u+v/17)%89;
+            int fleck=((u*37+v*11)^(u*7-v*29))&31;
+            int value=140+int(19*sin(.075*u+.015*v)+17*cos(.093*v))+fleck;
+            if(trunk<7 || (v%61<3 && (u/96)%3!=1)) value=27+fleck/2;
+            if(trunk==7 || v%61==3) value=235;
+            if(x>=296 && x<344 && y>=122 && y<236) value=45;
+            data[y*w+x]=0xff000000u|UINT(value)*0x10101u;
+        }
+        return data;
+    };
+    for(auto [dx,dy] : {std::pair{16,8},std::pair{-8,0},std::pair{0,-16},std::pair{24,-8}}) {
+        auto a=landscape(0,0), b=landscape(dx,dy);
+        gpu.ctx->UpdateSubresource(gpu.older.data.get(),0,nullptr,a.data(),w*4,0);
+        gpu.ctx->UpdateSubresource(gpu.newer.data.get(),0,nullptr,b.data(),w*4,0);
+        gpu.older.needsMips=gpu.newer.needsMips=true;
+        gpu.estimateMotion();
+        for(float detail : {0.f,.65f}) {
+            int oldEdges=0, ghosts=0, count=0, stuck=0;
+            double error=0;
+            for(int i=1;i<4;i++) {
+                gpu.draw(out.rtv.get(),i/4.f,detail);
+                auto actual=pixels(gpu,out), goal=landscape(dx*i/4,dy*i/4);
+                for(int y=48;y<h-48;y++) for(int x=64;x<w-64;x++) {
+                    int k=y*w+x;
+                    int expected=goal[k]&255, value=actual[k]&255;
+                    if((a[k]&255)<60 && (b[k]&255)>110 && expected>110) {
+                        ++oldEdges;
+                        if(expected-value>45) ++ghosts;
+                    }
+                    if(x>=304 && x<336 && y>=130 && y<228 && value!=45) ++stuck;
+                    error+=abs(expected-value);
+                    ++count;
+                }
+            }
+            printf("Scroll %d,%d neural %.0f%%: trails %d/%d, mean error %.3f, static changes %d\n",
+                dx,dy,detail*100,ghosts,oldEdges,error/count,stuck);
+            require(oldEdges>1000 && ghosts*100<oldEdges,L"Trailing scenery at old edges");
+            require(stuck==0,L"Stationary foreground moved");
+            require(error/count<(detail>0?9.:4.),L"Camera pan lost intermediate positions");
+        }
+    }
+}
+
 static int test() {
     Timing timing;
     for(int i=1;i<=101;i++) timing.record(i*41670-20000,i*41670);
@@ -305,7 +358,7 @@ static int test() {
     }
     gpu.draw(out.rtv.get(),1,1);
     require(pixels(gpu,out)!=b,L"Neural filter produced no change");
-    gpu.draw(out.rtv.get(),1,.65f,false,true);
+    gpu.draw(out.rtv.get(),1,.65f,true);
     auto split=pixels(gpu,out);
     int changed=0;
     for(UINT i=0;i<split.size();++i) {
@@ -342,6 +395,7 @@ static int test() {
     for(UINT p : pixels(gpu,out)) require(p==0xffffffff,L"Stale image on hard cut");
     puts("Hard cut at phase 1/8 OK");
     require(allowBorderless(true),L"No borderless consent for self-test");
+    testScrolling(gpu);
     test4k(gpu);
     testCapture(gpu);
     testBackground();

@@ -21,7 +21,8 @@ F8 a F10 funcionam com foco no DEV. F12 também encerra em segundo plano. O plug
 - O HD Extended usa um único contador enquanto está ativo. Mostra o FPS de saída com interpolação e o do RuneLite caso contrário. Ao desligar o plugin, o contador anterior é restaurado. O limite de FPS e o ping continuam independentes.
 - O Windows precisa autorizar a captura sem borda. Sem essa permissão, a saída externa é desativada. O plugin não altera políticas nem permissões do computador.
 - O limite 8x admite até sete imagens intermediárias por intervalo. O modo adaptativo considera a frequência do monitor e o ritmo das capturas. Em 240 Hz, 30 FPS de entrada permitem até 8x, 40 permitem até 6x e 60 permitem até 4x. O multiplicador fixo pode aumentar a latência e descartar entradas mais recentes quando a saída está saturada.
-- A ferramenta usa duas imagens consecutivas, estima movimento em seis escalas e reduz a interpolação quando o movimento é incerto. Uma grade de 128 × 80 blocos marca áreas ocupadas pela interface. O plugin usa apenas a transparência da camada de interface para calcular um bit por bloco, no máximo 20 vezes por segundo. O auxiliar recebe a grade e os limites da área de jogo pelo canal privado. A interpolação e o filtro neural preservam os blocos marcados. A atualização pode atrasar em menus recém-abertos e incluir pequenas áreas da cena ao redor de textos. A espera pelo segundo quadro acrescenta latência. Para jogar com a menor latência, pare a captura.
+- A ferramenta estima movimento entre duas imagens consecutivas em seis escalas. Desde a v0.8.3, compara os deslocamentos dos blocos vizinhos em duas escalas e verifica a cor e a luminância ao redor de cada ponto. O quadro anterior serve para confirmar a correspondência. A cor e o detalhe vêm do quadro mais recente, na posição corrigida quando a estimativa é confiável ou na posição original em caso de dúvida.
+- Uma grade de 128 × 80 blocos marca áreas ocupadas pela interface. O plugin usa apenas a transparência da camada de interface para calcular um bit por bloco, no máximo 20 vezes por segundo. O auxiliar recebe a grade e os limites da área de jogo pelo canal privado. A interpolação e o filtro neural preservam os blocos marcados. A atualização pode atrasar em menus recém-abertos e incluir pequenas áreas da cena ao redor de textos. A espera pelo segundo quadro acrescenta latência. Para jogar com a menor latência, pare a captura.
 - O filtro neural local opcional vem do modelo de luminância do projeto. Não há DLSS 5, MFG da NVIDIA ou OptiScaler na ferramenta. Ela não recebe geometria, profundidade ou vetores de movimento do RuneLite.
 - A [captura por janela do Windows](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) aceita apenas a janela Java ativa identificada como RuneLite. As imagens ficam na GPU durante o uso. A ferramenta não grava, transmite ou envia imagens para um servidor. A sobreposição deixa passar os cliques.
 
@@ -29,7 +30,9 @@ F8 a F10 funcionam com foco no DEV. F12 também encerra em segundo plano. O plug
 
 O painel recebe um resumo por segundo. O tempo de captura até o retorno de Present usa a mesma base de tempo de alta resolução do [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture). O intervalo P95 mede a regularidade dos envios aceitos. Os dois indicadores expiram ao pausar. O contador de FPS no jogo continua único.
 
-O teste isolado compara pixels protegidos no Direct3D, verifica um corte brusco, o modo adaptativo, a composição de quadros e a janela sem foco. A medição 4K usa 24 lotes de aquecimento e até 21 lotes válidos por opção de filtro, alternando os modos. Cada lote inclui uma atualização de mipmaps, cálculo de movimento e quatro saídas fora da tela. Os tempos da GPU excluem captura, renderização do jogo, sincronização com o monitor e apresentação. Os tempos da janela sintética em segundo plano são uma verificação separada em 256 × 160.
+O teste isolado compara pixels protegidos no Direct3D, verifica um corte brusco, o modo adaptativo, a composição de quadros e a janela sem foco. O teste de deslocamento da câmera simula quatro trajetos com o filtro desligado e a 65%. Compara três posições intermediárias por trajeto com a paisagem esperada, mede rastros escuros em áreas recém-reveladas e verifica se o centro do primeiro plano continua imóvel.
+
+A medição 4K usa 24 lotes de aquecimento e até 21 lotes válidos por opção de filtro, alternando os modos. Cada lote inclui uma atualização de mipmaps, cálculo de movimento e quatro saídas fora da tela. Os tempos da GPU excluem captura, renderização do jogo, sincronização com o monitor e apresentação. Os tempos da janela sintética em segundo plano são uma verificação separada em 256 × 160.
 
 ## Desenvolvimento e teste isolado
 
@@ -37,7 +40,7 @@ Para compilar, use MSVC x64 com C++20, Windows SDK 10.0.26100, C++/WinRT e fxc. 
 
 ```powershell
 .\gradlew.bat --offline --max-workers=1 test --tests hdextended.ExternalControllerTest
-$exe = (Resolve-Path .\external\bin\HD-Extended-0.8.2.exe).Path
+$exe = (Resolve-Path .\external\bin\HD-Extended-0.8.3.exe).Path
 $teste = Start-Process -FilePath $exe -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput .\build\display-check.log
 Get-Content .\build\display-check.log
 $teste.ExitCode

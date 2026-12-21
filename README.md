@@ -1,4 +1,4 @@
-# HD Extended 0.8.2
+# HD Extended 0.8.3
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.8.2**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.8.3**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -105,6 +105,10 @@ O contador superior está sempre ligado com o complemento. Mostra apenas o FPS d
 
 #### Fluidez e proteção da interface
 
+Na v0.8.3, o Frame Generation compara o deslocamento de blocos vizinhos para reduzir rastros na paisagem quando a câmera acompanha o personagem. Se não encontrar uma correspondência confiável, mantém aquele trecho do quadro mais recente. Isso pode reduzir a fluidez local em movimentos rápidos.
+
+Para comparar, caminhe ao lado de uma cerca ou de árvores com **Frame Generation** em **4×** e repita o trajeto em **Desligado**. Mantenha o mesmo zoom e os demais ajustes, inclusive o filtro neural.
+
 Desde a v0.8.0, o complemento preserva o quadro original nos blocos ocupados pela interface e fora da área de jogo. O modo adaptativo encurta uma sequência atrasada quando uma captura mais nova chega. Em cortes bruscos ou quando o movimento estimado não combina com a imagem, a saída prioriza o quadro recente. O modo fixo continua disponível para comparação.
 
 Enquanto há apresentações, o painel mostra **Captura → saída**, o tempo médio desde a captura do Windows até o retorno de Present, e **Intervalo P95**, o tempo que 95% dos intervalos entre envios não ultrapassaram. Passe o mouse sobre as medidas para ver os quadros gerados e os intermediários pulados no período. Esses números excluem o tempo entre o clique e o início da captura e o atraso físico da tela.
@@ -181,8 +185,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.8.2.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.8.2.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.8.3.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.8.3.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 
