@@ -25,14 +25,9 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
-		int mist, start = 28, clouds, wetness, cinematic, rays, relief, trees, grass, plants;
+		int mist, start = 28, clouds, cinematic, rays;
 		public int sunRays() { return rays; }
-		public int materialDetail() { return relief; }
-		public int trees3d() { return trees; }
-		public int grass3d() { return grass; }
-		public int plants3d() { return plants; }
 		public int volumetricClouds() { return clouds; }
-		public int wetSurfaces() { return wetness; }
 		public int cinematicLighting() { return cinematic; }
 		public int softMist() { return mist; }
 		public int mistStart() { return start; }
@@ -301,7 +296,7 @@ public final class PresentationGpuCheck {
 			checkMist();
 			checkHorizon();
 			checkWeather();
-			checkNature();
+			checkTerrainContinuity();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -333,43 +328,11 @@ public final class PresentationGpuCheck {
 		assertEquals(rgb(sky, foreground), rgb(blocked, foreground));
 		settings.clouds = 0;
 		pass.setAtmosphere(null);
-		settings.wetness = 100;
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);
-		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 0, 0, 0,
-			new float[]{ .3f, -.9f, .3f });
-		glClearBufferfv(GL_COLOR, 0, new float[]{ .9f, .1f, .1f, 1 });
+		glClearColor(.55f, .50f, .40f, 1);
 		glClearDepth(.5 + 50.0 / 850);
-		glClear(GL_DEPTH_BUFFER_BIT);
-		glEnable(GL_SCISSOR_TEST);
-		for (int y = 0; y < H / 3; y++) {
-			double z = 160.0 * H / (H * .5 - y - .5);
-			if (z >= 850) break;
-			glScissor(0, y, W, 1);
-			glClearDepth(.5 + 50.0 / z);
-			glClear(GL_DEPTH_BUFFER_BIT);
-			glClearBufferfv(GL_COLOR, 0, new float[]{ .55f, .5f, .4f, 1 });
-			glScissor(0, y, W / 2, 1);
-			glClearBufferfv(GL_COLOR, 1, new float[]{ 1, 0, 0, 1 });
-		}
-		glDisable(GL_SCISSOR_TEST);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		ByteBuffer dry = original();
-		ByteBuffer wet = measure("wet-terrain", dry, true);
-		assertEquals(rgb(dry, (80 * W + W / 4) * 4), rgb(wet, (80 * W + W / 4) * 4));
-		assertNotEquals(rgb(dry, (80 * W + 3 * W / 4) * 4), rgb(wet, (80 * W + 3 * W / 4) * 4));
-		assertEquals(rgb(dry, foreground), rgb(wet, foreground));
-		int reflectedPixels = 0;
-		for (int y = 12; y < 110; y++) {
-			for (int x = W / 2 + 4; x < W - 4; x++) {
-				int k = (y * W + x) * 4;
-				int red = (wet.get(k) & 255) - (wet.get(k + 1) & 255);
-				int originalRed = (dry.get(k) & 255) - (dry.get(k + 1) & 255);
-				if (red > originalRed + 8) reflectedPixels++;
-			}
-		}
-		assertTrue("wet terrain reflects the red wall", reflectedPixels > 30);
-		System.out.printf("Wet terrain: %d pixels reflect red wall; existing water and vertical foreground unchanged%n", reflectedPixels);
-		settings.wetness = 0;
-		glBindFramebuffer(GL_FRAMEBUFFER, scene);
 		pass.prepareScene(scene, SIZE, glGetInteger(GL_SAMPLES), true, 0, 0, 0, new float[]{0,-1,0});
 		assertFalse(draw(true));
 		settings.cinematic = 100;
@@ -397,53 +360,37 @@ public final class PresentationGpuCheck {
 	}
 
 
-	private void checkNature() throws Exception {
-		settings.trees = settings.grass = settings.plants = 100;
-		glBindFramebuffer(GL_FRAMEBUFFER, scene);
-		glClearColor(.31f,.37f,.40f,1);
-		glClearDepth(0);
+	// A continuous sloped surface must not gain the artificial dark patches
+	// caused by the removed material classification and ground reflection passes.
+	private void checkTerrainContinuity() {
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glClearColor(.43f,.48f,.24f,1);
+		glClearDepth(.5+50.0/780);
 		glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-		pass.setAtmosphere(new float[]{.32f,.45f,.65f});
-		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{.3f,-.9f,.3f});
-		var anchors=java.util.List.of(
-			new NatureScene.Anchor(NatureScene.Kind.TREE,-100,100,700,320,95,12,0,0x577638),
-			new NatureScene.Anchor(NatureScene.Kind.GRASS,90,140,550,40,25,35,0,0x698c3f),
-			new NatureScene.Anchor(NatureScene.Kind.SHRUB,140,140,700,90,35,67,0,0x698c3f),
-			new NatureScene.Anchor(NatureScene.Kind.FLOWER,0,140,500,55,25,23,0,0x698c3f));
-		pass.updateNature(new NatureScene.Snapshot(0,0,anchors));
-		ByteBuffer bare=original();
-		ByteBuffer grown=measure("nature-3d",bare,true);
-		assertNotEquals(bare,grown);
-		glBindFramebuffer(GL_FRAMEBUFFER,scene);
-		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,2.0f,new float[]{.3f,-.9f,.3f});
-		ByteBuffer moving=measure("nature-wind",grown,true);
-		assertNotEquals(grown,moving);
-		settings.preview=HdExtendedConfig.Preview.SPLIT;
-		ByteBuffer compared=measure("nature-compare",bare,true);
-		for (int y=0;y<H;y++) for (int x=0;x<W/2-2;x++)
-			assertEquals(rgb(bare,(y*W+x)*4),rgb(compared,(y*W+x)*4));
-		settings.preview=HdExtendedConfig.Preview.NORMAL;
-
-		// A nearer opaque plane hides every additional triangle.
-		glBindFramebuffer(GL_FRAMEBUFFER,scene);
-		glClearDepth(.95);
-		glClear(GL_DEPTH_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		for (int x=0; x<W; x++) {
+			glScissor(x,0,1,H);
+			// Reversed-Z depth varies linearly across a plane.
+			glClearDepth(.5+50.0/780+(x-W/2)*.000035);
+			glClear(GL_DEPTH_BUFFER_BIT);
+		}
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer reference=original();
+		settings.ao=55;
+		settings.gi=50;
 		assertTrue(draw(true));
-		ByteBuffer hidden=BufferUtils.createByteBuffer(W*H*4);
-		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,hidden);
-		assertEquals(bare,hidden);
-		settings.trees=settings.grass=settings.plants=0;
-		pass.updateNature(NatureScene.Snapshot.EMPTY);
-		settings.relief=100;
-		glBindFramebuffer(GL_FRAMEBUFFER,scene);
-		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{.3f,-.9f,.3f});
-		glClearDepth(.5+50.0/540);
-		glClear(GL_DEPTH_BUFFER_BIT);
-		measure("material-relief",bare,true);
-		settings.relief=0;
-		pass.setAtmosphere(null);
-		glBindFramebuffer(GL_FRAMEBUFFER,scene);
-		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{0,-1,0});
+		ByteBuffer shaded=BufferUtils.createByteBuffer(W*H*4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,shaded);
+		int maximum=0;
+		for (int y=48;y<H-48;y++) for(int x=48;x<W-48;x++) {
+			int k=(y*W+x)*4;
+			for (int c=0;c<3;c++) {
+				maximum=Math.max(maximum,Math.abs((reference.get(k+c)&255)-(shaded.get(k+c)&255)));
+			}
+		}
+		assertTrue("continuous terrain acquired artificial shading: "+maximum,maximum<=2);
+		System.out.printf("Continuous sloped terrain: max color variation %d/255%n",maximum);
+		settings.ao=settings.gi=0;
 		assertFalse(draw(true));
 	}
 

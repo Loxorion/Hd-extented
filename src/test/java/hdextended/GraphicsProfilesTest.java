@@ -57,10 +57,7 @@ public class GraphicsProfilesTest {
 		assertEquals(profiles.snapshot(), loaded);
 		assertEquals("89", loaded.get("hdextended.waves"));
 		assertEquals("45", loaded.get("hdextended.volumetricClouds"));
-		assertEquals("30", loaded.get("hdextended.wetSurfaces"));
 		assertEquals("45", loaded.get("hdextended.cinematicLighting"));
-		assertEquals("45", loaded.get("hdextended.trees3d"));
-		assertEquals("18", loaded.get("hdextended.natureDistance"));
 		assertEquals("40", loaded.get("hdextended.sunRays"));
 		assertEquals("80", loaded.get("hdextended.horizonClarity"));
 		assertEquals("18", loaded.get("hdextended.softMist"));
@@ -77,6 +74,11 @@ public class GraphicsProfilesTest {
 		Files.writeString(file, json.replace("\"X4\"", "\"X8\""));
 		assertEquals("X8", profiles.read(file).get("hdextended.frameGeneration"));
 		Files.writeString(file, json.replace("\"settings\": {", "\"settings\": {\"hdextended.externalFps\":\"false\","));
+		assertEquals(loaded, profiles.read(file));
+		Files.writeString(file, json.replace("\"settings\": {", "\"settings\": {"
+			+ "\"hdextended.trees3d\":\"45\",\"hdextended.grass3d\":\"35\","
+			+ "\"hdextended.plants3d\":\"40\",\"hdextended.materialDetail\":\"40\","
+			+ "\"hdextended.natureDistance\":\"18\",\"hdextended.wetSurfaces\":\"30\","));
 		assertEquals(loaded, profiles.read(file));
 	}
 

@@ -1,7 +1,7 @@
 // The atmosphere uses the same world coordinates and light direction as 117 HD.
 uniform bool lightShafts;
 uniform float sunRays;
-uniform vec3 weather; // volumetric clouds, wet ground, cinematic lighting
+uniform vec3 weather; // volumetric clouds, reserved, cinematic lighting
 
 float volumeHash(vec3 p) {
     p = fract(p * 0.1031);
@@ -69,63 +69,6 @@ vec3 volumetricSky(vec3 background) {
     return mix(background, clamp(background * transmission + accumulated, 0.0, 1.0), fade);
 }
 
-// Require a broad, near-horizontal, continuous surface. The existing 117 HD
-// mask identifies natural water only; depth supplies the geometric evidence
-// for other surfaces without changing its material or terrain shaders.
-vec3 wetGround(vec3 color, ivec2 pixel, vec3 world, vec3 view) {
-    if (view.y >= 0.0) return color;
-    vec3 dx = surfaceTangent(pixel, ivec2(1, 0), world);
-    vec3 dy = surfaceTangent(pixel, ivec2(0, 1), world);
-    vec3 normal = cross(dx, dy);
-    if (length(normal) < 0.0001) return color;
-    normal = normalize(normal);
-    if (normal.y > 0.0) normal = -normal;
-    float slope = smoothstep(0.80, 0.99, -normal.y);
-    if (slope <= 0.01) return color;
-    float footprint = max(length(dx), length(dy));
-    float near = 1.0 - smoothstep(35.0, 130.0, footprint);
-    if (near < 0.01) return color;
-    // Check a footprint of at least half a tile in world space. Near
-    // silhouettes, a failed sample fades the wet layer rather than wrapping
-    // a puddle onto another object or the edge of a water surface.
-    float continuity = 1.0;
-    const ivec2 axes[4] = ivec2[4](ivec2(1,0), ivec2(-1,0), ivec2(0,1), ivec2(0,-1));
-    int reach = int(clamp(80.0 / max(footprint, 0.5), 2.0, 32.0));
-    for (int i = 0; i < 4; ++i) {
-        vec3 sampleWorld;
-        ivec2 q = pixel + axes[i] * reach;
-        if (!worldPosition(q, sampleWorld) || texelFetch(waterCoverage, q, 0).r > 0.05)
-            return color;
-        vec3 delta = sampleWorld - world;
-        if (length(delta) < 18.0 || length(delta) > 240.0)
-            return color;
-        continuity *= 1.0 - smoothstep(5.0, 22.0, abs(dot(delta, normal)));
-    }
-    if (continuity < 0.02) return color;
-    vec2 p = (world.xz + worldOrigin) / 420.0;
-    float patches = waterNoise(p) * 0.75 + waterNoise(p * 3.3) * 0.25;
-    float puddle = slope * smoothstep(0.61 - 0.18 * weather.y, 0.68 - 0.18 * weather.y, patches);
-    float wet = weather.y * continuity * near * smoothstep(0.30, 0.85, -normal.y);
-    vec3 damp = color * (1.0 - wet * (0.18 + 0.24 * puddle));
-
-    float facing = clamp(dot(normal, view), 0.0, 1.0);
-    float fresnel = 0.05 + 0.70 * pow(1.0 - facing, 4.0);
-    float glint = pow(max(dot(normal, normalize(view + sunlight + vec3(0,-0.0001,0))), 0.0), mix(18.0, 100.0, puddle));
-    float strength = wet * puddle * near;
-    // Even where SSR cannot see the environment, a shallow film picks up
-    // the existing sky radiance at grazing angles.
-    vec3 sky = sqrt(clamp(mistColor, 0.0, 1.0));
-    float skyWeight = smoothstep(0.015, 0.12, dot(sky, LUMA));
-    damp = mix(damp, sky, strength * fresnel * 0.35 * skyWeight);
-    damp += (1.0 - damp) * glint * wet * (0.10 + 0.55 * puddle);
-    if (strength > 0.06) {
-        vec4 reflected = traceWater(world, view, normal, 1.0, footprint);
-        // A rough, shallow film reflects the visible scene only when the ray hits.
-        damp = mix(damp, reflected.rgb, strength * (0.18 + fresnel) * reflected.a);
-    }
-    return clamp(damp, 0.0, 1.0);
-}
-
 // Approximate forward scattering using the visible sky along the ray toward
 // the directional light. Occluders interrupt the scattering contribution.
 vec3 cinematicScatter(vec3 color) {
@@ -157,7 +100,7 @@ vec3 cinematicScatter(vec3 color) {
         exposure += transmission*extinction*visibility;
         transmission *= 1.0-extinction;
     }
-    float scattering = exposure * falloff * sunRays * 0.48;
+    float scattering = exposure * falloff * sunRays * 0.30;
     return color + (1.0 - color) * scattering * vec3(1.0, 0.83, 0.60);
 }
 
@@ -167,10 +110,10 @@ vec3 cinematicGrade(vec3 color) {
     float highlightsWeight = smoothstep(0.42, 0.92, luminance);
     // Gentle filmic S-curve, with restrained split toning.
     float curved = luminance * luminance * (3.0 - 2.0 * luminance);
-    vec3 graded = color * mix(1.0, curved / max(luminance, 0.001), 0.42);
-    graded *= vec3(1.0 - 0.10 * shadows, 1.0 + 0.025 * shadows, 1.0 + 0.12 * shadows);
-    graded *= vec3(1.0 + 0.10 * highlightsWeight, 1.0 + 0.025 * highlightsWeight, 1.0 - 0.09 * highlightsWeight);
+    vec3 graded = color * mix(1.0, curved / max(luminance, 0.001), 0.25);
+    graded *= vec3(1.0 - 0.06 * shadows, 1.0 + 0.025 * shadows, 1.0 + 0.07 * shadows);
+    graded *= vec3(1.0 + 0.06 * highlightsWeight, 1.0 + 0.025 * highlightsWeight, 1.0 - 0.055 * highlightsWeight);
     vec3 glow = highlights(textureLod(sceneColor, fUv, 4.0).rgb);
-    graded += (1.0 - graded) * glow * 0.12;
+    graded += (1.0 - graded) * glow * 0.07;
     return mix(color, clamp(graded, 0.0, 1.0), weather.z);
 }

@@ -81,7 +81,7 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
     // Each slice is the plane through the view ray and a screen direction.
     // Normalize against the same unoccluded slice to keep slopes neutral.
     const float HALF_PI = 1.570796327;
-    const float radius = 192.0;
+    const float radius = 128.0;
     const vec2 axes[4] = vec2[4](vec2(1, 0), vec2(0.707107), vec2(0, 1), vec2(-0.707107, 0.707107));
     float weight = 0.0;
     for (int i = 0; i < 4; ++i) {
@@ -103,9 +103,8 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
             float limit = HALF_PI + n;
             float closestCos = cos(limit);
             ivec2 source = pixel;
-            int taps = length(tangent) < 8.0 ? 5 : 3;
-            for (int j = 0; j < taps; ++j) {
-                float t = (float(j) + 0.45) / float(taps);
+            for (int j = 0; j < 3; ++j) {
+                float t = (float(j) + 0.65) / 3.0;
                 float stride = max(1.0, reach * t * t);
                 ivec2 q = pixel + ivec2(round(axis * float(side) * stride));
                 vec3 p;
@@ -117,9 +116,10 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
                     continue;
                 vec3 ray = delta / d;
                 // Reject near-coplanar samples and geometry behind the surface.
-                if (dot(ray, normal) <= 0.045)
+                if (dot(ray, normal) <= 0.065 || dot(delta, normal) < 2.0)
                     continue;
-                float attenuate = 1.0 - smoothstep(radius * 0.12, radius, d);
+                float attenuate = (1.0 - smoothstep(radius * 0.18, radius, d)) *
+                                  smoothstep(2.0, 10.0, dot(delta, normal));
                 float candidate = mix(cos(limit), dot(ray, view), attenuate);
                 if (candidate > closestCos) {
                     closestCos = candidate;
@@ -136,12 +136,7 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
             if (indirectLight > 0.0) {
                 // One diffuse bounce from the visible part of the occluder.
                 vec3 radiance = texelFetch(sceneColor, source, 0).rgb;
-                vec3 sourceWorld;
-                if (worldPosition(source, sourceWorld)) {
-                    vec3 direction = normalize(sourceWorld-center);
-                    float transfer = clamp(dot(normal,direction),0.0,1.0);
-                    bounce += blocked * radiance * radiance * (0.45+0.55*transfer);
-                }
+                bounce += blocked * radiance * radiance;
             }
         }
     }
@@ -262,7 +257,7 @@ vec3 sharpenScene(vec3 center) {
     // Compress large excursions smoothly instead of clipping almost all
     // local extrema. Reduce gain at silhouettes and keep flat fields flat.
     float contrast = dot(high - low, LUMA);
-    float gain = mix(2.6, 0.35, smoothstep(0.14, 0.65, contrast));
+    float gain = mix(2.0, 0.30, smoothstep(0.10, 0.40, contrast));
     vec3 detail = (center - average) * gain;
     vec3 limit = 0.10 * (high - low) + 0.045;
     return clamp(center + sqrt(sharpness) * detail / (1.0 + abs(detail) / limit), 0.0, 1.0);
@@ -291,9 +286,6 @@ float mistOpacity(vec3 world) {
 }
 
 #include <weather.glsl>
-#include <material_detail.glsl>
-uniform sampler2D natureColor;
-uniform bool hasNature;
 
 void main() {
     vec4 center = scene(fUv);
@@ -316,11 +308,8 @@ void main() {
     vec3 bounce = vec3(0.0);
     vec4 reflection = vec4(0.0);
     float mist = 0.0;
-    vec3 detailed = center.rgb;
     bool sky = false;
-    vec3 ground = center.rgb;
-    bool damp = false;
-    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x + weather.y + materialRelief > 0.0) {
+    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x > 0.0) {
         ivec2 size = textureSize(sceneDepth, 0);
         ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
         vec3 world;
@@ -328,12 +317,6 @@ void main() {
             if (mistParams.x > 0.0)
                 mist = mistOpacity(world);
             vec3 view = normalize(cameraPosition - world);
-            if (materialRelief > 0.0 && texelFetch(waterCoverage, pixel, 0).r < 0.05)
-                detailed = materialDetail(center.rgb, pixel, world, view);
-            if (weather.y > 0.0 && texelFetch(waterCoverage, pixel, 0).r < 0.05) {
-                ground = wetGround(center.rgb, pixel, world, view);
-                damp = true;
-            }
             if (contactOcclusion + indirectLight > 0.0) {
                 gatherLighting(pixel, world, view, shadow, bounce);
                 shadow *= contactOcclusion;
@@ -378,7 +361,7 @@ void main() {
             float y = dot(center.rgb, LUMA);
             float local = dot(mix(nearby, wide, 0.55), LUMA);
             float delta = y - local;
-            float correction = 1.65 * delta / (1.0 + 9.0 * abs(delta));
+            float correction = 1.10 * delta / (1.0 + 12.0 * abs(delta));
             float protection = smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.84, 1.0, y));
             result += clarity * correction * protection;
         }
@@ -399,16 +382,9 @@ void main() {
         result = clamp(surface + (result - center.rgb) * (1.0 - 0.6 * water * naturalWater), 0.0, 1.0);
     if (reflection.a > 0.0)
         result = mix(result, reflection.rgb, reflection.a * waterReflections);
-    result = clamp(result + detailed - center.rgb, 0.0, 1.0);
-    if (damp)
-        result = clamp(result + ground - center.rgb, 0.0, 1.0);
     if (mist > 0.0)
         result = sqrt(mix(result * result, clamp(mistColor, 0.0, 1.0), mist));
     if (sky) result = volumetricSky(result);
-    if (hasNature) {
-        vec4 plants = textureLod(natureColor, fUv, 0.0);
-        result = mix(result, plants.rgb, plants.a);
-    }
     if (weather.z > 0.0) result = cinematicGrade(result);
     result = cinematicScatter(result);
     FragColor = vec4(result, center.a);

@@ -12,7 +12,6 @@ import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GameTick;
 import net.runelite.client.Notifier;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -28,7 +27,7 @@ import rs117.hd.api.ScenePresentationHost;
 @PluginDescriptor(
 	name = "HD Extended",
 	configName = "hdextended",
-	description = "v" + HdExtendedConfig.VERSION + " • Requires active 117 HD. Water, lighting, 3D nature, FSR 1 and frame interpolation.",
+	description = "v" + HdExtendedConfig.VERSION + " • Requires active 117 HD. Water, lighting, FSR 1 and frame interpolation.",
 	tags = { "hd", "graphics", "sharpening", "ambient occlusion", "clarity", "bloom", "gtao", "ssgi", "ssr", "fsr", "interpolation" },
 	enabledByDefault = false
 )
@@ -51,7 +50,6 @@ public class HdExtendedPlugin extends Plugin {
 	private volatile ExternalController display;
 	private volatile boolean loggedIn;
 	private ScenePresentation presentation;
-	private NatureScene natureScene;
 
 	@Provides
 	HdExtendedConfig provideConfig(ConfigManager configManager) {
@@ -72,7 +70,6 @@ public class HdExtendedPlugin extends Plugin {
 		panel.start(root == null ? null : root.getContentPane());
 		display = new ExternalController(this::onDisplayEvent);
 		presentation = new ScenePresentation(config, panel::resolution, display);
-		natureScene = new NatureScene(client, config);
 		host.registerScenePresentationEffect(presentation);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		applyProfile();
@@ -150,20 +147,7 @@ public class HdExtendedPlugin extends Plugin {
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event) {
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
-		if (!loggedIn && presentation != null) presentation.updateNature(NatureScene.Snapshot.EMPTY);
 		refresh();
-	}
-
-	@Subscribe
-	public void onGameTick(GameTick event) {
-		if (!loggedIn || natureScene == null || presentation == null) return;
-		try {
-			presentation.updateNature(natureScene.collect());
-		} catch (RuntimeException error) {
-			// A scene transition can invalidate objects during a snapshot.
-			presentation.updateNature(NatureScene.Snapshot.EMPTY);
-			log.debug("HD Extended vegetation snapshot unavailable", error);
-		}
 	}
 
 	private void onDisplayEvent(String message) {
@@ -208,7 +192,6 @@ public class HdExtendedPlugin extends Plugin {
 	@Override
 	protected void shutDown() {
 		ExternalController controller = display;
-		natureScene = null;
 		display = null;
 		if (controller != null) controller.close();
 		if (counter != null) counter.close();

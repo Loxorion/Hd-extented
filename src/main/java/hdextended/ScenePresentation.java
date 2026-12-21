@@ -23,11 +23,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final ExternalController display;
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
-	private final NatureRenderer nature = new NatureRenderer();
 	private int originX, originZ;
 	private float time;
 	private static final float[] NO_HORIZON = new float[3];
-	private static final float[] NEUTRAL_SKY = { .20f, .22f, .25f };
 	private final float[] mistColor = new float[3];
 	private boolean hasHorizon;
 	private final float[] sunlight = { 0, -1, 0 };
@@ -52,8 +50,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.config = config;
 		this.onResolution = onResolution;
 	}
-
-	void updateNature(NatureScene.Snapshot snapshot) { nature.update(snapshot); }
 
 	@Override public void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {
 		if (display != null) display.protectInterface(canvas, pixels, width, height);
@@ -112,13 +108,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override
 	public void destroyShader() {
-		nature.destroy();
 		program.destroy();
 	}
 
 	@Override
 	public void destroyTarget() {
-		nature.releaseTarget();
 		water.destroy();
 		bed.destroy();
 		releaseTarget();
@@ -216,7 +210,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.time = time;
 		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
 		boolean material = config.naturalWater() > 0;
-		boolean wantsWater = material || config.waterReflections() > 0 || config.wetSurfaces() > 0 || config.materialDetail() > 0;
+		boolean wantsWater = material || config.waterReflections() > 0;
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
 		bed.begin(material && water.ready());
@@ -245,13 +239,10 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int foam = percent(config.foam());
 		int mist = hasSceneDepth && hasHorizon ? percent(config.softMist()) : 0;
 		int clouds = hasSceneDepth && hasHorizon ? percent(config.volumetricClouds()) : 0;
-		int wetness = hasSceneDepth && water.ready() ? percent(config.wetSurfaces()) : 0;
 		int cinematic = percent(config.cinematicLighting());
 		int rays = hasSceneDepth && hasHorizon ? percent(config.sunRays()) : 0;
-		int relief = hasSceneDepth && water.ready() ? percent(config.materialDetail()) : 0;
 		boolean lightShafts = rays > 0;
-		boolean wantsNature = hasSceneDepth && nature.wanted(originX, originZ, config);
-		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds + wetness + relief > 0 || lightShafts || wantsNature;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds > 0 || lightShafts;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
@@ -304,18 +295,13 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (reflections + material + wetness + relief > 0 && (!useDepth || !water.resolve(resolution))) {
-			relief = 0;
-			wetness = 0;
+		if (reflections + material > 0 && (!useDepth || !water.resolve(resolution))) {
 			material = 0;
 			reflections = 0;
 		}
 		if (!colorEffects && !useDepth && preview == Preview.NORMAL)
 			return false;
 
-		boolean natureVisible = useDepth && wantsNature && nature.draw(framebuffer, resolution, viewProjection,
-			cameraPosition, sunlight, hasHorizon ? mistColor : NEUTRAL_SKY, time, originX, originZ, config);
-		if (!wantsNature) nature.releaseTarget();
 		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
 		glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 		glColorMask(true, true, true, true);
@@ -350,13 +336,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 			program.outputSize.set(viewport[2], viewport[3]);
 		program.hasBed.set(material > 0 && bed.bind());
 		program.mistParams.set(useDepth ? mist / 100f : 0f, Math.max(5, Math.min(120, config.mistStart())));
-		program.weather.set(useDepth ? clouds / 100f : 0f, wetness / 100f, cinematic / 100f);
-		program.lightShafts.set(useDepth && lightShafts);
+		program.weather.set(useDepth ? clouds / 100f : 0f, 0f, cinematic / 100f);
 		program.sunRays.set(useDepth ? rays / 100f : 0f);
-		program.relief.set(relief / 100f);
-		program.hasNature.set(natureVisible);
-		if (mist + clouds + wetness > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
-		if (material + reflections + mist + clouds + wetness + relief > 0 || lightShafts) {
+		program.lightShafts.set(useDepth && lightShafts);
+		if (mist + clouds > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
+		if (material + reflections + mist + clouds > 0 || lightShafts) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
 			program.sunlight.set(sunlight);
@@ -407,9 +391,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 		private final Uniform3f waterParams = addUniform3f("waterParams");
 		private final Uniform2f origin = addUniform2f("worldOrigin");
 		private final Uniform1f sunRays = addUniform1f("sunRays");
-		private final Uniform1f relief = addUniform1f("materialRelief");
-		private final UniformBool hasNature = addUniformBool("hasNature");
-		private final UniformTexture natureColor = addUniformTexture("natureColor");
 		private final UniformBool lightShafts = addUniformBool("lightShafts");
 		private final Uniform3f weather = addUniform3f("weather");
 		private final Uniform2f mistParams = addUniform2f("mistParams");
@@ -446,7 +427,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 			waterCoverage.set(TEXTURE_UNIT_SCENE_WATER);
 			bedColor.set(TEXTURE_UNIT_BED_COLOR);
 			bedDepth.set(TEXTURE_UNIT_BED_DEPTH);
-			natureColor.set(NatureRenderer.TEXTURE_UNIT);
 		}
 	}
 }

@@ -102,7 +102,7 @@ public class GraphicsPanelTest {
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }
 			});
 			SwingUtilities.invokeAndWait(() -> {
-				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Atmosphere and weather", "Volumetric clouds", "Wet terrain and puddles", "Cinematic lighting", "Volumetric sun rays", "Nature and materials", "3D trees", "3D grass", "3D shrubs and flowers", "Rock and material relief", "Nature LOD distance", "Save", "Load", "Import…", "Export…");
+				check("HD Extended v" + HdExtendedConfig.VERSION, "Language", "Water", "Atmosphere and weather", "Volumetric clouds", "Cinematic lighting", "Volumetric sun rays", "Save", "Load", "Import…", "Export…");
 				view.timing("4321 8333 60 3");
 				check("<html>Capture → output 4.3 ms<br>P95 interval 8.3 ms</html>");
 				var row = findLimit(nativePanel);
@@ -119,7 +119,7 @@ public class GraphicsPanelTest {
 			});
 			SwingUtilities.invokeAndWait(() -> {
 				check("<html>Captura → saída 4,3 ms<br>Intervalo P95 8,3 ms</html>");
-				check("Idioma", "Água", "Atmosfera e clima", "Nuvens volumétricas", "Solo molhado e poças", "Iluminação cinematográfica", "Raios solares volumétricos", "Natureza e materiais", "Árvores 3D", "Grama 3D", "Arbustos e flores 3D", "Relevo de rochas e materiais", "Distância LOD", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
+				check("Idioma", "Água", "Atmosfera e clima", "Nuvens volumétricas", "Iluminação cinematográfica", "Raios solares volumétricos", "Predefinição", "Escala", "Visibilidade ao longe", "Névoa suave", "Início da névoa", "FPS do jogo", "Modo de FPS", "Limite de FPS", "Salvar", "Carregar", "Importar…", "Exportar…", "Nitidez", "Multiplicador adaptativo");
 				assertEquals("Comparar", GraphicsPanel.option(HdExtendedConfig.Preview.SPLIT, true));
 				try { nativePanel = buildPanel(); }
 				catch (ReflectiveOperationException e) { throw new AssertionError(e); }

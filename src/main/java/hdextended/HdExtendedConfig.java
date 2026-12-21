@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.10.0";
+	String VERSION = "0.10.1";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -274,8 +274,8 @@ public interface HdExtendedConfig extends Config {
 		description = "Remembers Enable when restarting DEV. Capture starts only after login.")
 	default boolean externalAutoStart() { return true; }
 
-	@Portuguese(name = "Atmosfera e clima", tip = "Nuvens volumétricas, solo molhado e iluminação cinematográfica.")
-	@ConfigSection(name = "Atmosphere and weather", description = "Volumetric clouds, wet terrain and cinematic lighting.", position = 9)
+	@Portuguese(name = "Atmosfera e clima", tip = "Nuvens volumétricas, raios solares e iluminação cinematográfica.")
+	@ConfigSection(name = "Atmosphere and weather", description = "Volumetric clouds, sun rays and cinematic lighting.", position = 9)
 	String ATMOSPHERE = "atmosphere";
 
 	@Range(min = 0, max = 100)
@@ -287,55 +287,10 @@ public interface HdExtendedConfig extends Config {
 
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)
-	@Portuguese(name = "Solo molhado e poças", tip = "Escurece o terreno úmido e cria poças em áreas planas, com brilho e reflexos visíveis na tela. Zero desliga.")
-	@ConfigItem(keyName = "wetSurfaces", name = "Wet terrain and puddles", section = ATMOSPHERE, position = 1,
-		description = "Darkens damp terrain and creates puddles on flatter ground, with specular light and screen-space reflections. Zero disables.")
-	default int wetSurfaces() { return 30; }
-
-	@Range(min = 0, max = 100)
-	@Units(Units.PERCENT)
 	@Portuguese(name = "Iluminação cinematográfica", tip = "Ajusta contraste, luzes quentes e sombras frias, com brilho suave nas regiões iluminadas. Zero desliga.")
 	@ConfigItem(keyName = "cinematicLighting", name = "Cinematic lighting", section = ATMOSPHERE, position = 2,
 		description = "Adjusts contrast, warm highlights, cool shadows and soft highlight glow. Zero disables.")
 	default int cinematicLighting() { return 45; }
-
-	@Portuguese(name = "Natureza e materiais", tip = "Detalhes geométricos de vegetação e materiais, com LOD automático.")
-	@ConfigSection(name = "Nature and materials", description = "Procedural vegetation geometry and material detail with automatic LOD.", position = 10)
-	String NATURE = "nature";
-
-	@Range(min = 0, max = 100)
-	@Units(Units.PERCENT)
-	@Portuguese(name = "Árvores 3D", tip = "Acrescenta galhos e folhas tridimensionais a árvores reconhecidas. Zero desliga.")
-	@ConfigItem(keyName = "trees3d", name = "3D trees", section = NATURE, position = 0,
-		description = "Adds procedural branches and leaf geometry to recognized trees. Zero disables.")
-	default int trees3d() { return 45; }
-
-	@Range(min = 0, max = 100)
-	@Units(Units.PERCENT)
-	@Portuguese(name = "Grama 3D", tip = "Acrescenta tufos de grama com movimento do vento em áreas verdes próximas.")
-	@ConfigItem(keyName = "grass3d", name = "3D grass", section = NATURE, position = 1,
-		description = "Adds wind-animated grass blades on nearby green terrain.")
-	default int grass3d() { return 35; }
-
-	@Range(min = 0, max = 100)
-	@Units(Units.PERCENT)
-	@Portuguese(name = "Arbustos e flores 3D", tip = "Acrescenta folhas e pétalas a plantas reconhecidas.")
-	@ConfigItem(keyName = "plants3d", name = "3D shrubs and flowers", section = NATURE, position = 2,
-		description = "Adds leaves and petal geometry to recognized plants.")
-	default int plants3d() { return 40; }
-
-	@Range(min = 0, max = 100)
-	@Units(Units.PERCENT)
-	@Portuguese(name = "Relevo de rochas e materiais", tip = "Detalhe procedural de madeira, rocha e alvenaria, com redução pela distância.")
-	@ConfigItem(keyName = "materialDetail", name = "Rock and material relief", section = NATURE, position = 3,
-		description = "Procedural wood, rock and masonry microrelief with distance filtering.")
-	default int materialDetail() { return 40; }
-
-	@Range(min = 8, max = 28)
-	@Portuguese(name = "Distância LOD", tip = "Raio máximo de vegetação extra em quadrados. Reduz a geometria com a distância.")
-	@ConfigItem(keyName = "natureDistance", name = "Nature LOD distance", section = NATURE, position = 4,
-		description = "Maximum additional vegetation radius in tiles. Geometry complexity decreases with distance.")
-	default int natureDistance() { return 18; }
 
 	@Range(min = 0, max = 100)
 	@Units(Units.PERCENT)

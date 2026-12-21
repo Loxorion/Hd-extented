@@ -158,7 +158,12 @@ float4 Output(Vertex v) : SV_Target {
         float4 pairs = float4(pairY(sampleAt, float2(pixel.x,0)), pairY(sampleAt, float2(0,pixel.y)),
                               pairY(sampleAt, pixel), pairY(sampleAt, float2(pixel.x,-pixel.y)));
         float y = luma(newer.SampleLevel(linearClamp, sampleAt, 0).rgb);
-        rgb = saturate(rgb + neuralResidual(y - pairs)*detail);
+        float4 differences = abs(y - pairs);
+        // Isolated peaks in grass, soil and stone textures are already
+        // resolved; do not amplify them into speckled high-contrast noise.
+        float isolated = min(min(differences.x, differences.y), min(differences.z, differences.w));
+        float textureProtection = 1.0 - 0.65 * smoothstep(0.025, 0.12, isolated);
+        rgb = saturate(rgb + neuralResidual(y - pairs)*detail*textureProtection);
     }
     return float4(rgb,1);
 }

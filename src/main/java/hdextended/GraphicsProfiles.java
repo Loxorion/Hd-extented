@@ -26,6 +26,10 @@ final class GraphicsProfiles {
 	private static final Set<String> HD_SECTIONS = Set.of(HdPluginConfig.generalSettings,
 		HdPluginConfig.shadowSettings, HdPluginConfig.lightingSettings, HdPluginConfig.daylightCycleSettings,
 		HdPluginConfig.environmentSettings, HdPluginConfig.miscellaneousSettings);
+	// Retired experimental render passes. Older exports remain readable.
+	private static final Set<String> RETIRED = Set.of("hdextended.externalFps",
+		"hdextended.trees3d", "hdextended.grass3d", "hdextended.plants3d",
+		"hdextended.materialDetail", "hdextended.natureDistance", "hdextended.wetSurfaces");
 	private static final Set<String> OMIT = Set.of("externalEnabled", "externalAutoStart", "language",
 		"latitudeDegrees", "longitudeDegrees", "cpuUsageLimit", "powerSaving", "lowMemoryMode",
 		"zoneStreaming", "wireframe");
@@ -136,8 +140,7 @@ final class GraphicsProfiles {
 			in.endObject();
 			if (!format || in.peek() != JsonToken.END_DOCUMENT) throw new IOException("Invalid profile");
 		}
-		// Version 0.7.0 exported this retired display preference.
-		values.remove("hdextended.externalFps");
+		RETIRED.forEach(values::remove);
 		validate(values);
 		return values;
 	}
