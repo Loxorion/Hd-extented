@@ -28,6 +28,14 @@ public final class PresentationGpuCheck {
 		int mist, start = 28, clouds, cinematic, rays, temporal, exposure, night;
 		public int autoExposure() { return exposure; }
 		public int nightLighting() { return night; }
+		int fireLight, fireGlow, fireShadow, fireHeat, fireSparks, fireSmoke, fireReflection;
+		public int fireLighting() { return fireLight; }
+		public int fireGlow() { return fireGlow; }
+		public int fireShadows() { return fireShadow; }
+		public int fireHeat() { return fireHeat; }
+		public int fireSparks() { return fireSparks; }
+		public int fireSmoke() { return fireSmoke; }
+		public int fireReflections() { return fireReflection; }
 		boolean adaptive = true;
 		public int temporalAa() { return temporal; }
 		public boolean adaptiveQuality() { return adaptive; }
@@ -373,6 +381,7 @@ public final class PresentationGpuCheck {
 			checkTemporal();
 			checkAdaptive4k();
 			checkExposureNight();
+			checkFire();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -593,6 +602,119 @@ public final class PresentationGpuCheck {
 		assertFalse(draw(false));
 	}
 
+
+	private void fireFixture(boolean water, boolean blocked, float time) {
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,time,new float[]{0,-1,0});
+		glClearBufferfv(GL_COLOR,0,new float[]{.34f,.32f,.29f,1});
+		glClearDepth(.5+50.0/1000);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		// Flat ground (or water) at Y=160 with the light at Y=90, Z=700.
+		for(int y=0;y<H/2;y++) {
+			double z=160.0*H/(H*.5-y-.5);
+			if(z>=1000) break;
+			glScissor(0,y,W,1);
+			glClearDepth(.5+50.0/z);
+			glClear(GL_DEPTH_BUFFER_BIT);
+			glClearBufferfv(GL_COLOR,0,water?new float[]{.16f,.27f,.35f,1}:new float[]{.37f,.32f,.25f,1});
+			if(water) glClearBufferfv(GL_COLOR,1,new float[]{1,0,0,1});
+		}
+		// A small warm, original flame in front of the wall.
+		int flameY=(int)(H*.5-H*90.0/700);
+		glScissor(W/2-9,flameY-12,18,24);
+		glClearDepth(blocked?.5+50.0/250:.5+50.0/700);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glClearBufferfv(GL_COLOR,0,blocked?new float[]{.34f,.32f,.29f,1}:new float[]{.91f,.58f,.08f,1});
+		if(water) glClearBufferfv(GL_COLOR,1,new float[]{0,0,0,1});
+		glDisable(GL_SCISSOR_TEST);
+	}
+
+	private void checkFire() throws Exception {
+		var fire=new FireSources.Source(0,90,700,330,1,.31f,.04f,.85f);
+		pass.fireSources(()->java.util.List.of(fire));
+		settings.fireLight=100; settings.fireShadow=65;
+		fireFixture(false,false,0);
+		ByteBuffer base=original();
+		ByteBuffer lit=measure("fire-light",base,true);
+		int floor=(132*W+W/2)*4;
+		int far=(132*W+30)*4;
+		assertTrue("fire did not illuminate nearby floor",(lit.get(floor)&255)>(base.get(floor)&255)+3);
+		assertEquals(rgb(base,far),rgb(lit,far));
+		fireFixture(false,true,0);
+		ByteBuffer wall=original();
+		assertTrue(draw(true));
+		ByteBuffer occluded=BufferUtils.createByteBuffer(W*H*4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,occluded);
+		assertEquals("fire lit terrain through an opaque wall",rgb(wall,floor),rgb(occluded,floor));
+		settings.fireLight=0;
+		settings.fireGlow=100;
+		fireFixture(false,false,0);
+		ByteBuffer flame=original();
+		ByteBuffer glowing=measure("fire-glow",flame,true);
+		fireFixture(false,false,.32f);
+		ByteBuffer animated=measure("fire-flicker",flame,true);
+		assertNotEquals(glowing,animated);
+		settings.fireGlow=0;
+		settings.fireHeat=100;
+		fireFixture(false,false,1);
+		// Patterned wall in the air column makes subpixel heat distortion measurable.
+		int flameY=(int)(H*.5-H*90.0/700);
+		glEnable(GL_SCISSOR_TEST);
+		for(int x=W/2-24;x<W/2+24;x+=4) {
+			glScissor(x,flameY+14,2,85);
+			glClearBufferfv(GL_COLOR,0,new float[]{.65f,.59f,.47f,1});
+		}
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer air=original();
+		ByteBuffer heat=measure("fire-heat",air,true);
+		assertEquals(rgb(air,far),rgb(heat,far));
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W/2-12,flameY+30,24,35);
+		glClearDepth(.5+50.0/260);
+		glClear(GL_DEPTH_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer foreground=original();
+		assertTrue(draw(true));
+		ByteBuffer undistorted=BufferUtils.createByteBuffer(W*H*4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,undistorted);
+		int front=((flameY+42)*W+W/2)*4;
+		assertEquals(rgb(foreground,front),rgb(undistorted,front));
+		settings.fireHeat=0;
+		settings.fireSmoke=100; settings.fireSparks=100;
+		fireFixture(false,false,1);
+		ByteBuffer airBase=original();
+		measure("fire-embers-smoke",airBase,true);
+		// No artificial sparks or smoke from an unlit source.
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W/2-9,flameY-12,18,24);
+		glClearBufferfv(GL_COLOR,0,new float[]{.19f,.18f,.16f,1});
+		glDisable(GL_SCISSOR_TEST);
+		ByteBuffer unlit=original();
+		assertTrue(draw(true));
+		ByteBuffer noAir=BufferUtils.createByteBuffer(W*H*4);
+		glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,noAir);
+		assertEquals(unlit,noAir);
+		settings.fireHeat=settings.fireSmoke=settings.fireSparks=0;
+		settings.fireReflection=100; settings.waves=0; settings.fireShadow=0;
+		fireFixture(true,false,0);
+		ByteBuffer waterBase=original();
+		ByteBuffer reflected=measure("fire-water-reflection",waterBase,true);
+		int hits=0;
+		for(int y=66;y<106;y++) for(int x=W/2-45;x<W/2+45;x++) {
+			int k=(y*W+x)*4;
+			if((reflected.get(k)&255)>(waterBase.get(k)&255)+3) hits++;
+		}
+		assertTrue("warm reflection missing",hits>20);
+		System.out.printf("Fire: near floor illuminated, distant/occluded floor exact, water reflection %d pixels%n",hits);
+		settings.fireReflection=0;
+		pass.fireSources(FireSources.NONE);
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		pass.prepareScene(scene,SIZE,glGetInteger(GL_SAMPLES),true,0,0,0,new float[]{0,-1,0});
+		assertFalse(draw(true));
+	}
 
 	private int mistSample(double tiles, int x) {
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);

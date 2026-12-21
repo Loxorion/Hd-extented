@@ -25,6 +25,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final WaterBed bed = new WaterBed();
 	private final TemporalHistory history = new TemporalHistory();
 	private final ExposureMeter exposureMeter = new ExposureMeter();
+	private java.util.function.Supplier<java.util.List<FireSources.Source>> fireSources = FireSources.NONE;
+	private boolean fireSourceUnavailable;
 	private int originX, originZ;
 	private float time;
 	private static final float[] NO_HORIZON = new float[3];
@@ -51,6 +53,22 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.display = display;
 		this.config = config;
 		this.onResolution = onResolution;
+	}
+
+	void fireSources(java.util.function.Supplier<java.util.List<FireSources.Source>> supplier) {
+		fireSources = supplier == null ? FireSources.NONE : supplier;
+		fireSourceUnavailable = false;
+	}
+
+	private java.util.List<FireSources.Source> visibleFires(boolean enabled) {
+		if (!enabled || fireSourceUnavailable) return java.util.Collections.emptyList();
+		try {
+			return fireSources.get();
+		} catch (RuntimeException ex) {
+			fireSourceUnavailable = true;
+			log.warn("HD Extended fire lights unavailable. Continuing without supplemental fire effects.", ex);
+			return java.util.Collections.emptyList();
+		}
 	}
 
 	@Override public void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {
@@ -215,7 +233,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.time = time;
 		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
 		boolean material = config.naturalWater() > 0;
-		boolean wantsWater = material || config.waterReflections() > 0 || config.temporalAa() > 0;
+		boolean wantsWater = material || config.waterReflections() > 0 || config.temporalAa() > 0 || config.fireReflections() > 0 || config.fireLighting() > 0;
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
 		bed.begin(material && water.ready());
@@ -247,11 +265,17 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int cinematic = percent(config.cinematicLighting());
 		int exposure = percent(config.autoExposure());
 		int night = hasHorizon ? percent(config.nightLighting()) : 0;
+		int fireLight = percent(config.fireLighting()), fireGlow = percent(config.fireGlow());
+		int fireHeat = percent(config.fireHeat()), fireShadow = percent(config.fireShadows());
+		int fireSparks = percent(config.fireSparks()), fireSmoke = percent(config.fireSmoke());
+		int fireReflection = percent(config.fireReflections());
+		var fires = visibleFires(hasSceneDepth && fireLight + fireGlow + fireHeat + fireSparks + fireSmoke + fireReflection > 0);
+		boolean hasFires = !fires.isEmpty();
 		int rays = hasSceneDepth && hasHorizon ? percent(config.sunRays()) : 0;
 		int temporal = hasSceneDepth && water.ready() ? percent(config.temporalAa()) : 0;
 		float quality = config.adaptiveQuality() && (long) viewport[2] * viewport[3] >= 6_000_000L ? 0.70f : 1f;
 		boolean lightShafts = rays > 0;
-		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds + temporal > 0 || lightShafts;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material + mist + clouds + temporal > 0 || lightShafts || hasFires;
 		boolean traceBed = material > 0 && config.traceBed();
 		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
@@ -304,7 +328,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 				useDepth = false;
 			}
 		}
-		if (reflections + material + temporal > 0 && (!useDepth || !water.resolve(resolution))) {
+		boolean needsWaterMask = reflections + material + temporal > 0 || (hasFires && water.ready());
+		boolean resolvedWater = needsWaterMask && useDepth && water.resolve(resolution);
+		if (needsWaterMask && !resolvedWater) {
 			temporal = 0;
 			material = 0;
 			reflections = 0;
@@ -339,6 +365,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.use();
 		program.exposureStrength.set(exposureReady ? exposure / 100f : 0f);
 		program.nightLighting.set(night / 100f);
+		program.fireControls.set(fireLight / 100f, fireGlow / 100f, fireShadow / 100f, fireHeat / 100f);
+		program.fireExtras.set(fireSparks / 100f, fireSmoke / 100f, fireReflection / 100f);
+		program.fireWaterMask.set(resolvedWater && hasFires);
+		program.fireClock.set(time);
+		program.setFires(useDepth ? fires : java.util.Collections.emptyList(), viewProjection);
 		program.sharpness.set(sharpness / 100f);
 		program.quality.set(quality);
 		program.neuralUpscale.set(resolution[0] < viewport[2] || resolution[1] < viewport[3]);
@@ -364,7 +395,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.sunRays.set(useDepth ? rays / 100f : 0f);
 		program.lightShafts.set(useDepth && lightShafts);
 		if (mist + clouds + material + reflections + night > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
-		if (material + reflections + mist + clouds > 0 || lightShafts) {
+		if (material + reflections + mist + clouds > 0 || lightShafts || hasFires) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
 			program.sunlight.set(sunlight);
@@ -409,6 +440,14 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	private static class PresentationProgram extends ShaderProgram {
+		private final Uniform1i fireCount = addUniform1i("fireCount");
+		private final Uniform4f fireControls = addUniform4f("fireControls");
+		private final Uniform3f fireExtras = addUniform3f("fireExtras");
+		private final UniformBool fireWaterMask = addUniformBool("fireWaterMask");
+		private final Uniform1f fireClock = addUniform1f("fireClock");
+		private final Uniform4f[] firePositions = new Uniform4f[FireSources.LIMIT];
+		private final Uniform4f[] fireColors = new Uniform4f[FireSources.LIMIT];
+		private final Uniform4f[] fireScreens = new Uniform4f[FireSources.LIMIT];
 		private final UniformTexture adaptedExposure = addUniformTexture("adaptedExposure");
 		private final Uniform1f exposureStrength = addUniform1f("exposureStrength");
 		private final Uniform1f nightLighting = addUniform1f("nightLighting");
@@ -455,6 +494,25 @@ public class ScenePresentation implements ScenePresentationEffect {
 				.add(GL_VERTEX_SHADER, "scene_present_vert.glsl")
 				.add(GL_FRAGMENT_SHADER, "scene_present_frag.glsl"));
 			outputSize = fsr ? addUniform2f("outputSize") : null;
+			for (int i=0;i<FireSources.LIMIT;i++) {
+				firePositions[i]=addUniform4f("firePositions["+i+"]");
+				fireColors[i]=addUniform4f("fireColors["+i+"]");
+				fireScreens[i]=addUniform4f("fireScreens["+i+"]");
+			}
+		}
+
+		private void setFires(java.util.List<FireSources.Source> sources, float[] projection) {
+			int count=0;
+			for (var source:sources) {
+				if(count>=FireSources.LIMIT) break;
+				float[] screen=source.screen(projection);
+				if(screen==null) continue;
+				firePositions[count].set(source.x,source.y,source.z,source.radius);
+				fireColors[count].set(source.r,source.g,source.b,source.power);
+				fireScreens[count].set(screen);
+				count++;
+			}
+			fireCount.set(count);
 		}
 
 		@Override

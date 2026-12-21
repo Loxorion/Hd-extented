@@ -70,6 +70,11 @@ public class HdExtendedPlugin extends Plugin {
 		panel.start(root == null ? null : root.getContentPane());
 		display = new ExternalController(this::onDisplayEvent);
 		presentation = new ScenePresentation(config, panel::resolution, display);
+		try {
+			presentation.fireSources(FireSources.existing((HdPlugin) host));
+		} catch (RuntimeException ex) {
+			log.warn("HD Extended fire source access unavailable.", ex);
+		}
 		host.registerScenePresentationEffect(presentation);
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		applyProfile();

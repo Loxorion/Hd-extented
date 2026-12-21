@@ -64,6 +64,8 @@ public class GraphicsProfilesTest {
 		assertEquals("35", loaded.get("hdextended.autoExposure"));
 		assertEquals("35", loaded.get("hdextended.nightLighting"));
 		assertEquals("NORMAL", loaded.get("hdextended.colorMode"));
+		assertEquals("55", loaded.get("hdextended.fireLighting"));
+		assertEquals("40", loaded.get("hdextended.fireReflections"));
 		assertEquals("80", loaded.get("hdextended.horizonClarity"));
 		assertEquals("18", loaded.get("hdextended.softMist"));
 		assertEquals("28", loaded.get("hdextended.mistStart"));

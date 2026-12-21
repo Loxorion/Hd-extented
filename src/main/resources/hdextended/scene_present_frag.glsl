@@ -305,6 +305,7 @@ float mistOpacity(vec3 world) {
 
 #include <weather.glsl>
 #include <exposure.glsl>
+#include <fire.glsl>
 
 void main() {
     vec4 center = scene(fUv);
@@ -330,7 +331,10 @@ void main() {
     bool sky = false;
     bool canReproject = false;
     vec3 temporalWorld = vec3(0.0);
-    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x + temporalStrength > 0.0) {
+    vec3 fireLight=vec3(0), fireEmission=vec3(0), fireReflection=vec3(0);
+    vec3 fireWorld=vec3(0), waterNormal=vec3(0,-1,0);
+    bool fireHasWorld=false;
+    if (contactOcclusion + indirectLight + waterReflections + naturalWater + mistParams.x + weather.x + temporalStrength > 0.0 || fireCount > 0) {
         ivec2 size = textureSize(sceneDepth, 0);
         ivec2 pixel = clamp(ivec2(fUv * vec2(size)), ivec2(0), size - 1);
         vec3 world;
@@ -345,7 +349,7 @@ void main() {
                 // the added energy in linear space until the final blend.
                 bounce *= indirectLight * (0.10 + 0.75 * center.rgb);
             }
-            if (naturalWater + waterReflections + temporalStrength > 0.0)
+            if (naturalWater + waterReflections + temporalStrength > 0.0 || fireWaterMask)
                 water = texelFetch(waterCoverage, pixel, 0).r;
             if (temporalStrength > 0.0 && water < 0.02) {
                 canReproject = true;
@@ -360,10 +364,16 @@ void main() {
                 float depthHint = hasBed && bottomAt(sampleUv,bedPoint) ? max(0.0,bedPoint.y-world.y) : 120.0;
                 vec3 wave = waveSlope(world.xz, length(cameraPosition - world), footprint, depthHint);
                 vec3 normal = normalize(vec3(wave.x, -1.0, wave.y));
+                waterNormal = normal;
                 if (naturalWater > 0.0)
                     surface = shadeWater(center.rgb, sampleUv, world, view, normal, wave.z, water, footprint);
                 if (waterReflections > 0.0)
                     reflection = traceWater(world, view, normal, water, footprint);
+            }
+            if(fireCount>0) {
+                fireHasWorld=true;
+                fireWorld=world;
+                fireSurface(pixel,world,view,center.rgb,water,waterNormal,fireLight,fireEmission,fireReflection);
             }
         } else if (weather.x > 0.0 && texelFetch(sceneDepth, pixel, 0).r == 0.0) {
             sky = true;
@@ -413,9 +423,16 @@ void main() {
         result = clamp(surface + (result - center.rgb) * (1.0 - 0.6 * water * naturalWater), 0.0, 1.0);
     if (reflection.a > 0.0)
         result = mix(result, reflection.rgb, reflection.a * waterReflections);
+    if(fireCount>0) {
+        // Diffuse light is added in linear space; the unlit terrain remains untouched.
+        vec3 linear=result*result;
+        result=sqrt(clamp(linear+fireLight*(.12+.65*linear)*(1.0-linear),0.0,1.0));
+        result=clamp(result+(1.0-result)*(fireEmission+fireReflection),0.0,1.0);
+    }
     if (mist > 0.0)
         result = sqrt(mix(result * result, clamp(mistColor, 0.0, 1.0), mist));
     if (sky) result = volumetricSky(result);
+    if (fireCount>0) result=fireAir(result,center.rgb,fireHasWorld,fireWorld,water);
     if (weather.z > 0.0) result = cinematicGrade(result);
     result = cinematicScatter(result);
     result = lightNight(result);

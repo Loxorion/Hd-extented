@@ -1,4 +1,4 @@
-# HD Extended 0.12.0
+# HD Extended 0.13.0
 
 Complemento experimental para o 117 HD. Os dois plugins têm configurações independentes no RuneLite.
 
@@ -13,7 +13,7 @@ O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um 
 
 Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **HD Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **HD Extended v0.12.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.13.0**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -85,6 +85,16 @@ Os controles **Atmosphere and weather** incluem nuvens volumétricas (45%), ilum
 Na versão 0.10.1 foram retiradas as experiências de vegetação procedural, relevo artificial e poças sobre o terreno, pois alteravam o desenho original do cenário. O complemento suaviza sombras de contato, contraste de textura e nitidez neural em detalhes isolados. Os modelos e materiais originais continuam sendo desenhados pelo 117 HD.
 
 Perfis anteriores podem ser importados. As opções retiradas são ignoradas automaticamente, mantendo as demais configurações. A água natural, seus reflexos e ondas continuam disponíveis.
+
+### Fogo e iluminação (0.13.0)
+
+A seção **Fire and lighting** (*Fogo e iluminação*) complementa as fogueiras, tochas e outros fogos ambientais que o 117 HD já reconhece como luzes visíveis. O HD Extended lê posições, cores e intensidades existentes em tempo de renderização, sem alterar as luzes ou os modelos do 117 HD.
+
+- **Luz do fogo** aumenta a iluminação quente na superfície próxima. **Sombras do fogo** reduz essa contribuição extra quando o raio encontra profundidade visível.
+- **Brilho das chamas** realça apenas os pixels quentes próximos dos emissores. **Distorção térmica**, **Brasas e faíscas** e **Fumaça** são efeitos discretos no ar acima das chamas visíveis.
+- **Reflexos do fogo** acrescenta realces especulares nas águas naturais próximas. A intensidade depende da direção de visão, das ondas e da posição da luz.
+
+Os sete controles aceitam 0–100%, entram nos perfis gráficos e podem ser desligados individualmente. A iluminação dinâmica do 117 HD precisa estar ativa para que existam fontes disponíveis. O passe moderno com profundidade é necessário. Os raios de sombra usam geometria visível e a fumaça é uma aproximação visual; não há simulação de combustível ou mudança das chamas originais.
 
 ### FPS do jogo
 
@@ -209,8 +219,8 @@ O perfil de teste reside em `build/dev-home` desta versão. Na primeira prepara�
 
 São gerados dois componentes em `build/libs`:
 
-- `hd-extended-0.12.0.jar`, contendo apenas o complemento e seus shaders.
-- `117hd-bridge-0.12.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
+- `hd-extended-0.13.0.jar`, contendo apenas o complemento e seus shaders.
+- `117hd-bridge-0.13.0.jar`, contendo o renderizador 117 HD e a integração de apresentação.
 
 O inicializador de desenvolvimento carrega ambos na mesma sessão. Estes JARs locais ainda dependem da integração proposta para funcionar com o Plugin Hub.
 

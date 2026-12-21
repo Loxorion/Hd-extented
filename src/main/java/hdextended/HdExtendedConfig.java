@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.12.0";
+	String VERSION = "0.13.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -339,6 +339,60 @@ public interface HdExtendedConfig extends Config {
 		description = "Gently enhances visible light sources at night while preserving dark areas and environment colors.")
 	default int nightLighting() { return 35; }
 
+
+
+	@Portuguese(name = "Fogo e iluminação", tip = "Realça fogos e tochas visíveis já reconhecidos pelo 117 HD, usando a profundidade da cena.")
+	@ConfigSection(name = "Fire and lighting", description = "Enhances visible fire and torch lights recognized by 117 HD using scene depth.", position = 10)
+	String FIRE = "fire";
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Luz do fogo", tip = "Iluminação quente e oscilante nas superfícies próximas às chamas.")
+	@ConfigItem(keyName = "fireLighting", name = "Fire lighting", section = FIRE, position = 0,
+		description = "Adds warm flickering illumination to nearby visible surfaces.")
+	default int fireLighting() { return 55; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Brilho das chamas", tip = "Realça o brilho dos pixels luminosos das chamas originais.")
+	@ConfigItem(keyName = "fireGlow", name = "Flame glow", section = FIRE, position = 1,
+		description = "Enhances the glow and animation of original flame pixels.")
+	default int fireGlow() { return 45; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Sombras do fogo", tip = "Reduz a iluminação adicional quando a profundidade indica um obstáculo.")
+	@ConfigItem(keyName = "fireShadows", name = "Fire shadows", section = FIRE, position = 2,
+		description = "Reduces supplemental fire illumination when visible depth indicates an occluder.")
+	default int fireShadows() { return 65; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Distorção térmica", tip = "Distorce suavemente o fundo acima do fogo, preservando contornos de objetos à frente.")
+	@ConfigItem(keyName = "fireHeat", name = "Heat distortion", section = FIRE, position = 3,
+		description = "Adds subtle heat distortion above flames, protecting foreground silhouettes.")
+	default int fireHeat() { return 30; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Brasas e faíscas", tip = "Pequenas partículas luminosas acima de fontes de fogo visíveis.")
+	@ConfigItem(keyName = "fireSparks", name = "Embers and sparks", section = FIRE, position = 4,
+		description = "Adds small animated embers above visible flames.")
+	default int fireSparks() { return 15; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Fumaça", tip = "Névoa translúcida discreta acima de chamas visíveis.")
+	@ConfigItem(keyName = "fireSmoke", name = "Fire smoke", section = FIRE, position = 5,
+		description = "Adds restrained translucent haze above visible flames.")
+	default int fireSmoke() { return 10; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Reflexos do fogo", tip = "Realces quentes da luz do fogo em águas naturais próximas.")
+	@ConfigItem(keyName = "fireReflections", name = "Fire reflections", section = FIRE, position = 6,
+		description = "Adds warm specular highlights to nearby natural water.")
+	default int fireReflections() { return 40; }
 
 
 	@Portuguese(name = "Água", tip = "Material, ondas e reflexos em perspectiva")
