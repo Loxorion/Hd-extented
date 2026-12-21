@@ -1,11 +1,13 @@
 #pragma once
 #include <d3d11.h>
-#include <dxgi1_3.h>
+#include <dxgi1_6.h>
 #include <dcomp.h>
 #include "bin/vertex.h"
 #include "bin/flow.h"
 #include "bin/refine.h"
+#include "bin/global.h"
 #include "bin/output.h"
+#include "bin/capture.h"
 
 using winrt::com_ptr;
 using winrt::check_hresult;
@@ -33,16 +35,18 @@ struct Gpu {
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext> ctx;
     com_ptr<ID3D11VertexShader> triangle;
-    com_ptr<ID3D11PixelShader> flow, refine, output;
+    com_ptr<ID3D11PixelShader> flow, refine, global, output, captureConvert;
     com_ptr<ID3D11SamplerState> sampler;
     com_ptr<ID3D11Buffer> constants, interfaceBuffer;
     struct InterfaceData {
         float originX{}, originY{}, scaleX{}, scaleY{};
         UINT rows[80][4]{};
     };
-    Texture older, newer, motion, candidates, reverseMotion;
+    Texture older, newer, motion, candidates, reverseMotion, floatInput, dominant;
+    bool hdrOutput=false;
+    float whiteScale=1.f, peakScale=1.f;
     UINT w=0, h=0;
-    struct Settings { float dx, dy, phase, neural, split, pad[3]; };
+    struct Settings { float dx, dy, phase, neural, split, colorMode, whiteScale, peakScale; };
 
     Gpu() {
         D3D_FEATURE_LEVEL wanted = D3D_FEATURE_LEVEL_11_0;
@@ -51,7 +55,9 @@ struct Gpu {
         check_hresult(device->CreateVertexShader(vertexCode,sizeof vertexCode,nullptr,triangle.put()));
         check_hresult(device->CreatePixelShader(flowCode,sizeof flowCode,nullptr,flow.put()));
         check_hresult(device->CreatePixelShader(refineCode,sizeof refineCode,nullptr,refine.put()));
+        check_hresult(device->CreatePixelShader(globalCode,sizeof globalCode,nullptr,global.put()));
         check_hresult(device->CreatePixelShader(outputCode,sizeof outputCode,nullptr,output.put()));
+        check_hresult(device->CreatePixelShader(captureCode,sizeof captureCode,nullptr,captureConvert.put()));
         D3D11_SAMPLER_DESC s{};
         s.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -88,15 +94,18 @@ struct Gpu {
         return t;
     }
 
-    void resize(UINT width, UINT height) {
+    void resize(UINT width, UINT height, bool floating=false) {
         w=width; h=height;
         InterfaceData blank{};
         ctx->UpdateSubresource(interfaceBuffer.get(),0,nullptr,&blank,0,0);
         older=texture(w,h,bgra,6);
         newer=texture(w,h,bgra,6);
+        if(floating) floatInput=texture(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT);
+        else floatInput={};
         candidates=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
         reverseMotion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
+        dominant=texture(1,1,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
 
     void protect(const MaskPacket& packet, RECT frame, RECT capture) {
@@ -116,18 +125,35 @@ struct Gpu {
     void renderPass(ID3D11RenderTargetView* dst, ID3D11PixelShader* shader,
                     ID3D11ShaderResourceView* vectors, float phase, float neural, bool split, bool reverse=false) {
         bool estimate=shader!=output.get();
-        Settings config{1.f/w,1.f/h,phase,neural,split?1.f:0.f,{}};
+        Settings config{1.f/w,1.f/h,phase,neural,split?1.f:0.f,hdrOutput?1.f:0.f,whiteScale,peakScale};
         ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
-        D3D11_VIEWPORT vp{0,0,float(estimate?(w+7)/8:w),float(estimate?(h+7)/8:h),0,1};
+        D3D11_VIEWPORT vp{0,0,float(shader==global.get()?1:estimate?(w+7)/8:w),float(shader==global.get()?1:estimate?(h+7)/8:h),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->OMSetRenderTargets(1,&dst,nullptr);
         ctx->PSSetShader(shader,nullptr,0);
         ID3D11ShaderResourceView* inputs[]={reverse?newer.srv.get():older.srv.get(),
-            reverse?older.srv.get():newer.srv.get(),vectors,estimate?nullptr:reverseMotion.srv.get()};
-        ctx->PSSetShaderResources(0,4,inputs);
+            reverse?older.srv.get():newer.srv.get(),vectors,estimate?nullptr:reverseMotion.srv.get(),
+            shader==refine.get()?dominant.srv.get():nullptr};
+        ctx->PSSetShaderResources(0,5,inputs);
         ctx->Draw(3,0);
-        ID3D11ShaderResourceView* clear[4]{};
-        ctx->PSSetShaderResources(0,4,clear);
+        ID3D11ShaderResourceView* clear[5]{};
+        ctx->PSSetShaderResources(0,5,clear);
+        ctx->OMSetRenderTargets(0,nullptr,nullptr);
+    }
+
+    void convertCapture(int mode) {
+        Settings config{1.f/w,1.f/h,1,0,0,float(mode),whiteScale,peakScale};
+        ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
+        D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};
+        ctx->RSSetViewports(1,&vp);
+        auto dst=newer.rtv.get();
+        ctx->OMSetRenderTargets(1,&dst,nullptr);
+        ctx->PSSetShader(captureConvert.get(),nullptr,0);
+        auto source=floatInput.srv.get();
+        ctx->PSSetShaderResources(0,1,&source);
+        ctx->Draw(3,0);
+        ID3D11ShaderResourceView* clear=nullptr;
+        ctx->PSSetShaderResources(0,1,&clear);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
 
@@ -144,8 +170,10 @@ struct Gpu {
             }
         }
         renderPass(candidates.rtv.get(),flow.get(),nullptr,1,0,false);
+        renderPass(dominant.rtv.get(),global.get(),candidates.srv.get(),1,0,false);
         renderPass(motion.rtv.get(),refine.get(),candidates.srv.get(),1,0,false);
         renderPass(candidates.rtv.get(),flow.get(),nullptr,1,0,false,true);
+        renderPass(dominant.rtv.get(),global.get(),candidates.srv.get(),1,0,false,true);
         renderPass(reverseMotion.rtv.get(),refine.get(),candidates.srv.get(),1,0,false,true);
     }
 
@@ -159,8 +187,9 @@ struct Display {
     com_ptr<IDCompositionVisual> visual;
     com_ptr<ID3D11RenderTargetView> view;
     winrt::handle ready;
+    bool hdr=false;
 
-    Display(Gpu& gpu, HWND window) {
+    Display(Gpu& gpu, HWND window, bool requestHdr=false) {
         auto dxgi=gpu.device.as<IDXGIDevice>();
         com_ptr<IDXGIAdapter> adapter;
         check_hresult(dxgi->GetAdapter(adapter.put()));
@@ -168,7 +197,7 @@ struct Display {
         check_hresult(adapter->GetParent(__uuidof(IDXGIFactory2),factory.put_void()));
         DXGI_SWAP_CHAIN_DESC1 d{};
         d.Width=gpu.w; d.Height=gpu.h;
-        d.Format=Gpu::bgra;
+        d.Format=requestHdr?DXGI_FORMAT_R16G16B16A16_FLOAT:Gpu::bgra;
         d.SampleDesc.Count=1;
         d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         d.BufferCount=2;
@@ -177,7 +206,17 @@ struct Display {
         d.AlphaMode=DXGI_ALPHA_MODE_PREMULTIPLIED;
         d.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         com_ptr<IDXGISwapChain1> temp;
-        check_hresult(factory->CreateSwapChainForComposition(gpu.device.get(),&d,nullptr,temp.put()));
+        HRESULT result=factory->CreateSwapChainForComposition(gpu.device.get(),&d,nullptr,temp.put());
+        if(requestHdr && SUCCEEDED(result)) {
+            auto advanced=temp.try_as<IDXGISwapChain3>();
+            hdr=advanced && SUCCEEDED(advanced->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709));
+        }
+        if(requestHdr && !hdr) {
+            temp=nullptr;
+            d.Format=Gpu::bgra;
+            result=factory->CreateSwapChainForComposition(gpu.device.get(),&d,nullptr,temp.put());
+        }
+        check_hresult(result);
         chain=temp.as<IDXGISwapChain2>();
         check_hresult(chain->SetMaximumFrameLatency(1));
         ready.attach(chain->GetFrameLatencyWaitableObject());

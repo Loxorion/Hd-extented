@@ -284,6 +284,68 @@ static void testScrolling(Gpu& gpu) {
     }
 }
 
+static float halfValue(unsigned short value) {
+    int exponent=(value>>10)&31;
+    float mantissa=float(value&1023)/1024.f;
+    float result=exponent ? std::ldexp(1.f+mantissa,exponent-15) : std::ldexp(mantissa,-14);
+    return (value&0x8000)?-result:result;
+}
+
+static float firstFloat(Gpu& gpu,const Texture& image) {
+    D3D11_TEXTURE2D_DESC d{};
+    image.data->GetDesc(&d);
+    d.Usage=D3D11_USAGE_STAGING;
+    d.BindFlags=0; d.CPUAccessFlags=D3D11_CPU_ACCESS_READ; d.MiscFlags=0;
+    com_ptr<ID3D11Texture2D> staged;
+    check_hresult(gpu.device->CreateTexture2D(&d,nullptr,staged.put()));
+    gpu.ctx->CopyResource(staged.get(),image.data.get());
+    D3D11_MAPPED_SUBRESOURCE map{};
+    check_hresult(gpu.ctx->Map(staged.get(),0,D3D11_MAP_READ,0,&map));
+    float result=halfValue(*static_cast<const unsigned short*>(map.pData));
+    gpu.ctx->Unmap(staged.get(),0);
+    return result;
+}
+
+static void testColorOutput(Gpu& gpu) {
+    gpu.resize(128,128,true);
+    gpu.whiteScale=2.5f;
+    gpu.peakScale=10.f;
+    // True FP16 capture values are linear scRGB. A very bright source must
+    // retain highlight ordering after the HDR-to-SDR shoulder.
+    const float bright[]={5.f,5.f,5.f,1.f};
+    gpu.ctx->ClearRenderTargetView(gpu.floatInput.rtv.get(),bright);
+    gpu.convertCapture(2);
+    auto upper=pixels(gpu,gpu.newer)[0]&255;
+    const float white[]={2.5f,2.5f,2.5f,1.f};
+    gpu.ctx->ClearRenderTargetView(gpu.floatInput.rtv.get(),white);
+    gpu.convertCapture(2);
+    auto reference=pixels(gpu,gpu.newer)[0]&255;
+    require(upper>reference && upper<=255,L"HDR tone mapping clipped highlights");
+    // SDR-to-HDR output must actually exceed the Windows SDR reference white.
+    gpu.convertCapture(1);
+    auto normalized=pixels(gpu,gpu.newer)[0]&255;
+    require(normalized==255,L"SDR white normalization");
+    Texture hdr=gpu.texture(128,128,DXGI_FORMAT_R16G16B16A16_FLOAT);
+    gpu.hdrOutput=true;
+    gpu.draw(hdr.rtv.get(),1.f,0.f);
+    float expanded=firstFloat(gpu,hdr);
+    require(expanded>gpu.whiteScale && expanded<=gpu.peakScale,L"HDR output has no expanded range");
+    gpu.draw(hdr.rtv.get(),1.f,0.f,true);
+    float compare=firstFloat(gpu,hdr);
+    require(std::abs(compare-gpu.whiteScale)<.02f,L"Comparison white changed");
+    printf("HDR FP16: SDR reference %.2f scRGB, expanded %.2f scRGB; SDR mapping %u -> %u\n",
+        compare,expanded,reference,upper);
+    gpu.hdrOutput=false;
+    gpu.whiteScale=gpu.peakScale=1.f;
+    Window probe(true,0,0,128,128);
+    auto info=monitorColor(probe.handle);
+    if(info.hdr) {
+        Display surface(gpu,probe.handle,true);
+        printf("Monitor HDR active, scRGB composition %s, white %.2f, peak %.2f\n",
+            surface.hdr?"supported":"unavailable",info.white,info.peak);
+    } else puts("Monitor HDR inactive: verified FP16 conversion offscreen only");
+}
+
 static int test() {
     Timing timing;
     for(int i=1;i<=101;i++) timing.record(i*41670-20000,i*41670);
@@ -316,6 +378,10 @@ static int test() {
     control.factor=1;
     control.strength=0;
     require(!control.capturing(),L"Idle capture");
+    const BYTE hdr[]={1,65|16,1,0}, sdr[]={1,129|16,1,0}, badColor[]={1,193|16,1,0};
+    require(control.apply(hdr) && control.capturing() && control.colorMode==1,L"HDR mode without frame generation");
+    require(control.apply(sdr) && control.capturing() && control.colorMode==2,L"SDR mode without frame generation");
+    require(!control.apply(badColor),L"Invalid color mode");
     int sum=0;
     for(int i=0;i<150;++i) sum+=schedule.count(4,1./150,239,true);
     require(sum==239,L"Fractional frame rate");
@@ -396,6 +462,7 @@ static int test() {
     puts("Hard cut at phase 1/8 OK");
     require(allowBorderless(true),L"No borderless consent for self-test");
     testScrolling(gpu);
+    testColorOutput(gpu);
     test4k(gpu);
     testCapture(gpu);
     testBackground();

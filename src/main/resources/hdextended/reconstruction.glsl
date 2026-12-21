@@ -1,5 +1,6 @@
 #include <neural.glsl>
 #include <neural_sr.glsl>
+#include <neural_sr_deep.glsl>
 
 uniform int reconstruction;
 
@@ -77,7 +78,11 @@ vec3 superResolution(vec3 center) {
     float contrast=maximum-minimum;
     if(contrast<0.003) return base;
     float y=dot(base,LUMA);
-    float residual=clamp(srResidual((inner-y)/contrast,(outer-y)/contrast,phase-.5)*contrast,-.09,.09);
+    vec4 normalizedInner=(inner-y)/contrast;
+    vec4 normalizedOuter=(outer-y)/contrast;
+    float prediction=qualityLevel < .9 ? srResidual(normalizedInner,normalizedOuter,phase-.5)
+        : deepSrResidual(normalizedInner,normalizedOuter,phase-.5);
+    float residual=clamp(prediction*contrast,-.09,.09);
     float target=clamp(y+residual,minimum,maximum);
     // Preserve the original chroma; the network never synthesizes material colors.
     return clamp(base+(target-y),0.0,1.0);

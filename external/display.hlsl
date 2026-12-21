@@ -7,12 +7,16 @@ Texture2D<float4> older : register(t0);
 Texture2D<float4> newer : register(t1);
 Texture2D<float4> motion : register(t2);
 Texture2D<float4> reverseMotion : register(t3);
+Texture2D<float4> globalMotion : register(t4);
 SamplerState linearClamp : register(s0);
 cbuffer Display : register(b0) {
     float2 pixel;
     float phase;
     float detail;
     float split;
+    float colorMode;
+    float whiteScale;
+    float peakScale;
 };
 
 cbuffer InterfaceData : register(b1) {
@@ -72,6 +76,32 @@ float4 Flow(Vertex v) : SV_Target {
     return float4(d, 1 - smoothstep(0.04, 0.15, score), 1);
 }
 
+// A dominant translation is a useful candidate during a camera pan.
+// Aggregate only reliable scene blocks, and never force it onto an object.
+float4 GlobalMotion(Vertex v) : SV_Target {
+    uint width,height;
+    motion.GetDimensions(width,height);
+    float3 vectors[25];
+    float valid=0;
+    [unroll] for(int i=0;i<25;i++) {
+        float2 uv=(float2(i%5,i/5)+.5)/5.0;
+        float4 f=motion.Load(int3(int2(uv*float2(width,height)),0));
+        vectors[i]=float3(f.xy,f.w>.5 && f.z>.5 ? 1.0 : 0.0);
+        valid+=vectors[i].z;
+    }
+    float2 best=0;
+    float support=0;
+    [loop] for(int candidate=0;candidate<25;candidate++) {
+        if(vectors[candidate].z==0) continue;
+        float votes=0;
+        [loop] for(int j=0;j<25;j++) {
+            if(vectors[j].z>0 && length(vectors[j].xy-vectors[candidate].xy)<=2.0) votes+=1.0;
+        }
+        if(votes>support) { support=votes; best=vectors[candidate].xy; }
+    }
+    return float4(best,valid>=8.0?support/valid:0.0,1.0);
+}
+
 // Compare candidates across a larger footprint than the last flow level.
 // Repeated patterns often match a single patch at the wrong displacement.
 float matchCost(float2 uv, float2 displacement, float4 fine, float4 wide) {
@@ -112,6 +142,17 @@ float4 Refine(Vertex v) : SV_Target {
             best = d;
         }
     }
+    float3 global=globalMotion.Load(int3(0,0,0)).xyz;
+    if(global.z>.48 && length(global.xy)>0.5) {
+        float2 q=uv+global.xy*pixel;
+        if(all(q>0) && all(q<1) && !protectedUi(q)) {
+            float score=matchCost(uv,global.xy,fine,wide);
+            if(score+0.002<still && score<=error+(global.z>.65?.007:.0015)) {
+                error=score;
+                best=global.xy;
+            }
+        }
+    }
     float reliability = (1-smoothstep(0.025,0.085,error)) *
                         smoothstep(0.001,0.008,still-error);
     return float4(best, reliability, 1);
@@ -121,10 +162,44 @@ float pairY(float2 uv, float2 stepUV) {
     return 0.5 * luma(newer.SampleLevel(linearClamp, uv-stepUV, 0).rgb +
                       newer.SampleLevel(linearClamp, uv+stepUV, 0).rgb);
 }
+float3 linearRgb(float3 c) {
+    return lerp(c/12.92,pow(max((c+.055)/1.055,0.0),2.4),step(.04045,c));
+}
+float3 gammaRgb(float3 linearColor) {
+    float3 c=max(linearColor,0.0);
+    return lerp(c*12.92,1.055*pow(c,1.0/2.4)-.055,step(.0031308,c));
+}
+
+// WGC FP16 captures are linear scRGB (80 nits per unit). Normalize the
+// Windows SDR reference white before entering the existing SDR flow solver.
+float4 CaptureToSdr(Vertex v) : SV_Target {
+    float3 c=max(older.SampleLevel(linearClamp,v.uv,0).rgb/max(whiteScale,1.0),0.0);
+    float y=luma(c);
+    if(colorMode>1.5 && !protectedUi(v.uv)) {
+        // Continuous shoulder with room for HDR highlights above SDR white.
+        float mapped=y<=.78?y:.78+.22*(1.0-exp(-(y-.78)/.22));
+        c*=mapped/max(y,.0001);
+    }
+    return float4(saturate(gammaRgb(c)),1.0);
+}
+
+float3 outputColor(float3 rgb,bool enhance) {
+    if(colorMode<.5) return rgb;
+    float3 c=linearRgb(saturate(rgb));
+    float y=luma(c);
+    float white=max(1.0,whiteScale);
+    float peak=max(white,peakScale);
+    // Inverse tone mapping of SDR highlights into linear scRGB. UI and
+    // the comparison half use the Windows reference white without boost.
+    float boost=enhance?pow(smoothstep(.48,1.0,y),2.0)*.70*(peak-white):0.0;
+    float mapped=y*white+boost;
+    return min(c*(mapped/max(y,.0001)),peak);
+}
+
 float4 Output(Vertex v) : SV_Target {
     float2 uv = v.uv;
     float3 rgb = newer.SampleLevel(linearClamp, uv, 0).rgb;
-    if (protectedUi(uv) || (split > 0 && uv.x < 0.5)) return float4(rgb, 1);
+    if (protectedUi(uv) || (split > 0 && uv.x < 0.5)) return float4(outputColor(rgb,false), 1);
     float2 sampleAt = uv;
     [branch] if (phase < 1) {
         // Use the nearest motion at discontinuities. A bilinear average of
@@ -157,6 +232,26 @@ float4 Output(Vertex v) : SV_Target {
             // occlusion or an ambiguous match. Keep very close color matches.
             bool consistent = reverse.z < 0.40 || disagreement <= 4.0
                 || (mismatch < 0.025 && context < 0.025);
+            if (consistent && (mismatch > .02 || context > .025)) {
+                float4 oldPatch=patch4(older,from,0);
+                float4 newPatch=patch4(newer,to,0);
+                float patchError=dot(abs(oldPatch-newPatch),.25);
+                consistent=patchError<.065;
+            }
+            // A dark edge being carried into a newly exposed bright pixel
+            // is the most visible form of trailing. Require local support
+            // for that trajectory instead of carrying an isolated vector.
+            if (consistent && luma(rgb)-luma(b)>.20 &&
+                luma(rgb)-luma(older.SampleLevel(linearClamp,uv,0).rgb)>.20) {
+                int2 at = clamp(int2(to*size),0,int2(width,height)-1);
+                int2 directions[4]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1)};
+                int support=0;
+                [unroll] for(int i=0;i<4;i++) {
+                    float3 nearby=motion.Load(int3(clamp(at+directions[i],0,int2(width,height)-1),0)).xyz;
+                    support += nearby.z>.25 && length(nearby.xy-f.xy)<2.5 ? 1 : 0;
+                }
+                consistent=reverse.z>.30 && disagreement<3.0 && support>=2;
+            }
             if (consistent && context < 0.08 && mismatch <= 0.035 + 0.075*f.z) {
                 rgb = b;
                 sampleAt = to;
@@ -174,5 +269,5 @@ float4 Output(Vertex v) : SV_Target {
         float textureProtection = 1.0 - 0.65 * smoothstep(0.025, 0.12, isolated);
         rgb = saturate(rgb + neuralResidual(y - pairs)*detail*textureProtection);
     }
-    return float4(rgb,1);
+    return float4(outputColor(rgb,true),1);
 }

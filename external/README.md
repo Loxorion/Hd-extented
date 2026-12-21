@@ -34,13 +34,17 @@ O teste isolado compara pixels protegidos no Direct3D, verifica um corte brusco,
 
 A medição 4K usa 24 lotes de aquecimento e até 21 lotes válidos por opção de filtro, alternando os modos. Cada lote inclui uma atualização de mipmaps, cálculo de movimento e quatro saídas fora da tela. Os tempos da GPU excluem captura, renderização do jogo, sincronização com o monitor e apresentação. Os tempos da janela sintética em segundo plano são uma verificação separada em 256 × 160.
 
+## Conversão de cor (0.12.0)
+
+O modo HDR usa uma superfície de composição scRGB em FP16 quando o Windows informa HDR ativo no monitor. O modo SDR captura HDR em FP16 e aplica uma curva de compressão antes de alimentar o fluxo SDR existente. Em tela SDR o modo HDR retorna para SDR. A interface usa o branco SDR do monitor, preservando a legibilidade. O estado efetivo é informado no painel. Nenhuma alteração de sistema é realizada.
+
 ## Desenvolvimento e teste isolado
 
 Para compilar, use MSVC x64 com C++20, Windows SDK 10.0.26100, C++/WinRT e fxc. O Gradle compila o auxiliar na tarefa buildDisplay antes de executar o DEV no Windows. Para testar a partir da raiz do projeto sem abrir o jogo, use os comandos abaixo.
 
 ```powershell
 .\gradlew.bat --offline --max-workers=1 test --tests hdextended.ExternalControllerTest
-$exe = (Resolve-Path .\external\bin\HD-Extended-0.11.0.exe).Path
+$exe = (Resolve-Path .\external\bin\HD-Extended-0.12.0.exe).Path
 $teste = Start-Process -FilePath $exe -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput .\build\display-check.log
 Get-Content .\build\display-check.log
 $teste.ExitCode

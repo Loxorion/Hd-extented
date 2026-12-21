@@ -24,6 +24,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
 	private final TemporalHistory history = new TemporalHistory();
+	private final ExposureMeter exposureMeter = new ExposureMeter();
 	private int originX, originZ;
 	private float time;
 	private static final float[] NO_HORIZON = new float[3];
@@ -109,6 +110,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override
 	public void destroyShader() {
+		exposureMeter.destroy();
 		program.destroy();
 	}
 
@@ -124,6 +126,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	private void releaseTarget() {
 		history.destroy();
+		exposureMeter.destroy();
 		if (framebuffer != 0)
 			glDeleteFramebuffers(framebuffer);
 		if (colorTexture != 0)
@@ -242,6 +245,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		int mist = hasSceneDepth && hasHorizon ? percent(config.softMist()) : 0;
 		int clouds = hasSceneDepth && hasHorizon ? percent(config.volumetricClouds()) : 0;
 		int cinematic = percent(config.cinematicLighting());
+		int exposure = percent(config.autoExposure());
+		int night = hasHorizon ? percent(config.nightLighting()) : 0;
 		int rays = hasSceneDepth && hasHorizon ? percent(config.sunRays()) : 0;
 		int temporal = hasSceneDepth && water.ready() ? percent(config.temporalAa()) : 0;
 		float quality = config.adaptiveQuality() && (long) viewport[2] * viewport[3] >= 6_000_000L ? 0.70f : 1f;
@@ -253,7 +258,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 			method = HdExtendedConfig.Reconstruction.LANCZOS;
 		if (method == HdExtendedConfig.Reconstruction.LANCZOS && resolution[0] >= viewport[2] && resolution[1] >= viewport[3])
 			method = HdExtendedConfig.Reconstruction.STANDARD;
-		boolean colorEffects = sharpness + clarity + bloom + cinematic > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
+		boolean colorEffects = sharpness + clarity + bloom + cinematic + exposure + night > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
 		if (!colorEffects && !needsDepth && preview == Preview.NORMAL) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
@@ -321,7 +326,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glBindTexture(GL_TEXTURE_2D, colorTexture);
 		// Use a bounded pyramid for broad detail and glow. Level zero always uses
 		// the same scaling filter as 117 HD, even when downsampling the scene.
-		boolean pyramid = clarity > 0 || bloom > 0 || cinematic > 0;
+		boolean pyramid = clarity > 0 || bloom > 0 || cinematic > 0 || exposure > 0 || night > 0;
 		int minFilter = filter;
 		if (pyramid) {
 			glGenerateMipmap(GL_TEXTURE_2D);
@@ -329,7 +334,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		}
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+		boolean exposureReady = exposure > 0 && exposureMeter.update(targetFramebuffer, viewport, fullscreenVao);
+		if (exposure == 0) exposureMeter.destroy();
 		program.use();
+		program.exposureStrength.set(exposureReady ? exposure / 100f : 0f);
+		program.nightLighting.set(night / 100f);
 		program.sharpness.set(sharpness / 100f);
 		program.quality.set(quality);
 		program.neuralUpscale.set(resolution[0] < viewport[2] || resolution[1] < viewport[3]);
@@ -354,7 +363,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 		program.weather.set(useDepth ? clouds / 100f : 0f, 0f, cinematic / 100f);
 		program.sunRays.set(useDepth ? rays / 100f : 0f);
 		program.lightShafts.set(useDepth && lightShafts);
-		if (mist + clouds + material + reflections > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
+		if (mist + clouds + material + reflections + night > 0 || lightShafts) program.mistColor.set(hasHorizon ? mistColor : NO_HORIZON);
 		if (material + reflections + mist + clouds > 0 || lightShafts) {
 			program.waterParams.set(waves / 100f, foam / 100f, time);
 			program.origin.set(originX, originZ);
@@ -400,6 +409,9 @@ public class ScenePresentation implements ScenePresentationEffect {
 	}
 
 	private static class PresentationProgram extends ShaderProgram {
+		private final UniformTexture adaptedExposure = addUniformTexture("adaptedExposure");
+		private final Uniform1f exposureStrength = addUniform1f("exposureStrength");
+		private final Uniform1f nightLighting = addUniform1f("nightLighting");
 		private final Uniform1f quality = addUniform1f("qualityLevel");
 		private final UniformBool neuralUpscale = addUniformBool("neuralUpscale");
 		private final Uniform1f temporalStrength = addUniform1f("temporalStrength");
@@ -454,6 +466,7 @@ public class ScenePresentation implements ScenePresentationEffect {
 			bedDepth.set(TEXTURE_UNIT_BED_DEPTH);
 			previousColor.set(TemporalHistory.COLOR_UNIT);
 			previousDepth.set(TemporalHistory.DEPTH_UNIT);
+			adaptedExposure.set(ExposureMeter.UNIT);
 		}
 	}
 }

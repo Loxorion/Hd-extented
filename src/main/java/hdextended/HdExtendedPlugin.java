@@ -114,6 +114,8 @@ public class HdExtendedPlugin extends Plugin {
 		ExternalController controller = display;
 		if (controller == null) return;
 		controller.update(config, loggedIn);
+		if (!loggedIn || !config.externalEnabled() || config.colorMode() == HdExtendedConfig.ColorMode.NORMAL)
+			SwingUtilities.invokeLater(() -> { if (panel != null) panel.colorStatus(null); });
 		if (!showOutput()) SwingUtilities.invokeLater(() -> {
 			if (counter != null && !showOutput()) counter.clear();
 		});
@@ -139,6 +141,7 @@ public class HdExtendedPlugin extends Plugin {
 		GraphicsPanel current = panel;
 		if (current != null) {
 			if ("language".equals(event.getKey())) current.refresh();
+			else if ("colorMode".equals(event.getKey())) { SwingUtilities.invokeLater(() -> current.colorStatus(null)); current.settingsChanged(event.getKey()); }
 			else current.settingsChanged(event.getKey());
 		}
 		refresh();
@@ -151,6 +154,13 @@ public class HdExtendedPlugin extends Plugin {
 	}
 
 	private void onDisplayEvent(String message) {
+		if (message.startsWith("COLOR ")) {
+			if (panel != null && loggedIn) panel.colorStatus(message.substring(6));
+			if ("COLOR SDR_FALLBACK".equals(message))
+				notifier.notify(pt() ? "HDR indisponível neste monitor. Verifique se o HDR está ativo no Windows."
+					: "HDR unavailable on this monitor. Check that Windows HDR is active.");
+			return;
+		}
 		if (message.startsWith("TIMING ")) {
 			if (panel != null && loggedIn && config.externalEnabled()) panel.timing(message.substring(7));
 			return;

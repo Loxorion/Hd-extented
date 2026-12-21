@@ -29,6 +29,7 @@ final class ExternalController implements AutoCloseable {
 	private boolean blocked;
 	private Process process;
 	private byte[] sent;
+	private String lastReportedColor;
 	private volatile byte[] mask;
 	private byte[] sentMask;
 	private long lastMask;
@@ -37,7 +38,7 @@ final class ExternalController implements AutoCloseable {
 	void protectInterface(java.awt.Canvas canvas, int[] pixels, int width, int height) {
 		byte[] state = requested;
 		if (closed || state == null || (state[1] & 17) != 17 ||
-			(state[2] == 1 && ((state[1] & 4) == 0 || state[3] == 0))) return;
+			(state[2] == 1 && ((state[1] & 4) == 0 || state[3] == 0) && (state[1] & 192) == 0)) return;
 		long now = System.nanoTime();
 		if (now - lastMask < 50_000_000L && lastMask != 0) return;
 		lastMask = now;
@@ -52,7 +53,8 @@ final class ExternalController implements AutoCloseable {
 	static byte[] packet(HdExtendedConfig config, boolean loggedIn) {
 		int flags = (config.externalEnabled() ? 1 : 0) | (config.adaptiveFrames() ? 2 : 0)
 			| (config.externalNeural() ? 4 : 0)
-			| (loggedIn ? 16 : 0) | (config.preview() == HdExtendedConfig.Preview.SPLIT ? 32 : 0);
+			| (loggedIn ? 16 : 0) | (config.preview() == HdExtendedConfig.Preview.SPLIT ? 32 : 0) |
+			(config.colorMode().ordinal() << 6);
 		return new byte[] { 1, (byte) flags, (byte) config.frameGeneration().factor,
 			(byte) Math.max(0, Math.min(config.neuralStrength(), 100)) };
 	}
@@ -100,6 +102,7 @@ final class ExternalController implements AutoCloseable {
 				line.setLength(0);
 				sent = null;
 				sentMask = null;
+				lastReportedColor = null;
 			}
 
 			InputStream in = process.getInputStream();
@@ -109,7 +112,10 @@ final class ExternalController implements AutoCloseable {
 				if (c == '\n') {
 					String message = line.toString();
 					line.setLength(0);
-					if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ") || message.startsWith("FPS ") || message.startsWith("TIMING ")) post(message);
+					if (message.startsWith("COLOR ")) {
+						if (!message.equals(lastReportedColor)) post(message);
+						lastReportedColor = message;
+					} else if (message.startsWith("KEY ") || message.startsWith("KEY_BUSY ") || message.startsWith("FPS ") || message.startsWith("TIMING ")) post(message);
 					else if (!message.isBlank()) log.debug("HD Extended display {}", message);
 				} else if (c != '\r' && line.length() < 200) {
 					line.append((char) c);
@@ -123,6 +129,8 @@ final class ExternalController implements AutoCloseable {
 				return;
 			}
 			if (!Arrays.equals(state, sent)) {
+				if (sent == null || ((state[1] ^ sent[1]) & 192) != 0 || ((state[1] ^ sent[1]) & 1) != 0)
+					lastReportedColor = null;
 				process.getOutputStream().write(state);
 				process.getOutputStream().flush();
 				sent = state;

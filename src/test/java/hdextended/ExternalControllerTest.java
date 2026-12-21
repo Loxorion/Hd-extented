@@ -19,6 +19,8 @@ public class ExternalControllerTest {
 		int strength = 65;
 		boolean enabled, neural, split, adaptive = true;
 		FrameGeneration factor = FrameGeneration.X4;
+		ColorMode color = ColorMode.NORMAL;
+		public ColorMode colorMode() { return color; }
 
 		public int neuralStrength() { return strength; }
 		public boolean externalEnabled() { return enabled; }
@@ -35,7 +37,7 @@ public class ExternalControllerTest {
 			.filter(item -> item != null && item.section().equals(HdExtendedConfig.EXTERNAL))
 			.map(ConfigItem::keyName).collect(Collectors.toSet());
 		assertEquals(Set.of("externalEnabled", "frameGeneration", "adaptiveFrames", "externalNeural",
-			"neuralStrength", "externalAutoStart"), keys);
+			"neuralStrength", "externalAutoStart", "colorMode"), keys);
 		var s = new Settings();
 		assertArrayEquals(new byte[] {1, 2, 4, 65}, ExternalController.packet(s, false));
 		s.enabled = s.neural = s.split = true;
@@ -46,6 +48,10 @@ public class ExternalControllerTest {
 		s.adaptive = false;
 		s.factor = HdExtendedConfig.FrameGeneration.OFF;
 		assertArrayEquals(new byte[] {1, 37, 1, 0}, ExternalController.packet(s, false));
+		s.color = HdExtendedConfig.ColorMode.FORCE_HDR;
+		assertArrayEquals(new byte[] {1, 101, 1, 0}, ExternalController.packet(s, false));
+		s.color = HdExtendedConfig.ColorMode.FORCE_SDR;
+		assertArrayEquals(new byte[] {1, (byte)165, 1, 0}, ExternalController.packet(s, false));
 	}
 
 	// A newly rebuilt Windows binary can take several seconds to start on first use.

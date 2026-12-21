@@ -39,6 +39,8 @@ final class GraphicsPanel implements AutoCloseable {
 	private final JLabel timingLabel = new JLabel("", SwingConstants.CENTER);
 	private final Timer timingExpiry = new Timer(2200, e -> clearTiming());
 	private int[] lastTiming;
+	private String colorState;
+	private final JLabel colorLabel = new JLabel("", SwingConstants.CENTER);
 	private final JLabel resolutionLabel = new JLabel("", SwingConstants.CENTER);
 	private final JComboBox<RenderPreset> preset = new JComboBox<>(RenderPreset.values());
 	private final AWTEventListener added = event -> {
@@ -53,6 +55,8 @@ final class GraphicsPanel implements AutoCloseable {
 		timingLabel.setVisible(false);
 		timingLabel.setName("hdextended.timing");
 		timingLabel.setForeground(new java.awt.Color(121, 218, 195));
+		colorLabel.setVisible(false);
+		colorLabel.setForeground(new java.awt.Color(121, 218, 195));
 		this.manager = manager;
 		profiles = new GraphicsProfiles(config, manager.getConfig(HdPluginConfig.class));
 		preset.addActionListener(e -> selectPreset((RenderPreset) preset.getSelectedItem()));
@@ -90,6 +94,25 @@ final class GraphicsPanel implements AutoCloseable {
 			? "<html>Tempo médio da captura ao envio. Exclui o atraso de entrada e da tela.<br>95% dos intervalos ficaram até o P95.<br>Quadros gerados no período " + lastTiming[2] + " · Intermediários pulados " + lastTiming[3] + "</html>"
 			: "<html>Mean capture to submission time. Excludes input and scanout.<br>95% of intervals were at or below P95.<br>Generated frames this period " + lastTiming[2] + " · Skipped intermediates " + lastTiming[3] + "</html>");
 		timingLabel.setVisible(true);
+	}
+
+	void colorStatus(String status) {
+		if (closed) return;
+		colorState = status;
+		renderColorStatus(config.language() == Language.PORTUGUESE);
+	}
+
+	private void renderColorStatus(boolean pt) {
+		boolean visible = colorState != null && config.externalEnabled() &&
+			config.colorMode() != HdExtendedConfig.ColorMode.NORMAL;
+		colorLabel.setVisible(visible);
+		if (!visible) return;
+		switch (colorState) {
+			case "HDR": colorLabel.setText(pt ? "Saída HDR scRGB ativa" : "HDR scRGB output active"); break;
+			case "SDR": colorLabel.setText(pt ? "Saída SDR ativa" : "SDR output active"); break;
+			case "SDR_FALLBACK": colorLabel.setText(pt ? "HDR indisponível • saída SDR" : "HDR unavailable • SDR output"); break;
+			default: colorLabel.setVisible(false);
+		}
 	}
 
 	void resolution(String value) {
@@ -208,6 +231,14 @@ final class GraphicsPanel implements AutoCloseable {
 									renderTiming(pt);
 								}
 							}
+							if ("colorMode".equals(item.keyName())) {
+								Container section = label.getParent().getParent();
+								if (!active) section.remove(colorLabel);
+								else {
+									if (colorLabel.getParent() != section) section.add(colorLabel, 0);
+									renderColorStatus(pt);
+								}
+							}
 							if ("renderScale".equals(item.keyName())) scalePanel(label.getParent().getParent(), pt, active);
 						}
 					} else if (input instanceof JSpinner && "fpsLimit".equals(item.keyName())) {
@@ -242,6 +273,9 @@ final class GraphicsPanel implements AutoCloseable {
 			if (value == HdExtendedConfig.Reconstruction.STANDARD) return "Padrão";
 			if (value == HdExtendedConfig.Reconstruction.NEURAL) return "Neural local";
 			if (value == HdExtendedConfig.Reconstruction.NEURAL_SR) return "Super-resolução neural";
+			if (value == HdExtendedConfig.ColorMode.NORMAL) return "Padrão";
+			if (value == HdExtendedConfig.ColorMode.FORCE_HDR) return "SDR para HDR";
+			if (value == HdExtendedConfig.ColorMode.FORCE_SDR) return "HDR para SDR";
 		}
 		return String.valueOf(value);
 	}

@@ -45,7 +45,7 @@ float waterFootprint(vec3 point, vec3 view) {
 
 // Wave numbers are integer multiples of a 64-tile period. The normal is the
 // gradient of the superposed wave heights, anchored to the map, not the view.
-vec3 waveSlope(vec2 xz, float distanceToEye, float footprint) {
+vec3 waveSlope(vec2 xz, float distanceToEye, float footprint, float depthHint) {
     float t = waterParams.z * 0.00153398079;
     vec2 p = mod(xz + worldOrigin, 8192.0) * 0.000766990394;
     vec4 phase = vec4(dot(p, vec2(66, 39)) - 1560.0*t,
@@ -60,7 +60,11 @@ vec3 waveSlope(vec2 xz, float distanceToEye, float footprint) {
     float swellPhase = dot(p,vec2(28.0,-17.0)) - 920.0*t;
     float swellVisibility = 1.0-smoothstep(.65,3.14,footprint*.0251);
     vec2 slope = vec2(0.036, 0.021)*w.x + vec2(-0.013, 0.032)*w.y;
-    slope += vec2(.017,-.010)*cos(swellPhase)*swellVisibility;
+    float deep = smoothstep(25.0,155.0,depthHint);
+    slope += vec2(.017,-.010)*cos(swellPhase)*swellVisibility*mix(.25,1.0,deep);
+    // Deep water supports longer rolling swells; river banks retain finer ripples.
+    float longSwell=cos(dot(p,vec2(13.0,19.0))-505.0*t);
+    slope += vec2(.011,.016)*longSwell*deep*(1.0-smoothstep(.65,3.14,footprint*.017));
     slope += fine * (vec2(0.024, 0.006)*w.z + vec2(0.009, -0.021)*w.w);
     float crest = dot(sin(phase) * amplitude, vec4(0.45, 0.31, 0.15, 0.09));
     return vec3(slope * waterParams.x, crest * waterParams.x);
@@ -163,7 +167,7 @@ vec3 shadeWater(vec3 base, vec2 sampleUv, vec3 point, vec3 view, vec3 normal, fl
     float light = dot(base, LUMA);
     float depth = thickness / max(0.4, transmitted.y);
     // Longer paths lose red first. Retain local sky, shadows and biome hue.
-    vec3 transmission = exp(-depth * vec3(0.012, 0.0050, 0.0040));
+    vec3 transmission = exp(-depth * vec3(0.012, 0.0053, 0.0041));
     vec3 scatter = base * vec3(0.25, 0.67, 0.77) + light * vec3(0.01, 0.10, 0.07);
     vec3 shallow = mix(base, bed * vec3(0.88, 1.02, 1.01), visibility * 0.54);
     vec3 color = mix(scatter, shallow, transmission);

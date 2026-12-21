@@ -25,7 +25,9 @@ public final class PresentationGpuCheck {
 	private static final float[] INVERSE = Mat4.inverse(PROJECTION);
 	private static final class Settings implements HdExtendedConfig {
 		int sharp, ao, clarity, bloom, gi, ssr, water, waves, foam;
-		int mist, start = 28, clouds, cinematic, rays, temporal;
+		int mist, start = 28, clouds, cinematic, rays, temporal, exposure, night;
+		public int autoExposure() { return exposure; }
+		public int nightLighting() { return night; }
 		boolean adaptive = true;
 		public int temporalAa() { return temporal; }
 		public boolean adaptiveQuality() { return adaptive; }
@@ -370,6 +372,7 @@ public final class PresentationGpuCheck {
 			checkTerrainContinuity();
 			checkTemporal();
 			checkAdaptive4k();
+			checkExposureNight();
 		} finally {
 			pass.destroyTarget();
 			pass.destroyShader();
@@ -555,6 +558,39 @@ public final class PresentationGpuCheck {
 			glDeleteRenderbuffers(outBuffer); glDeleteRenderbuffers(depthBuffer); glDeleteRenderbuffers(colorBuffer);
 			glViewport(0,0,W,H);
 		}
+	}
+
+
+	private void checkExposureNight() throws Exception {
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glClearColor(.22f,.22f,.22f,1);
+		glClearDepth(.6);
+		glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+		settings.exposure=100;
+		for(int i=0;i<6;i++) {
+			assertTrue(draw(false));
+			Thread.sleep(70);
+		}
+		ByteBuffer center=BufferUtils.createByteBuffer(4);
+		glReadPixels(W/2,H/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,center);
+		assertTrue("Auto exposure did not adapt to dark lighting",(center.get(0)&255)>56);
+		System.out.printf("Automatic exposure: 56 -> %d/255%n",center.get(0)&255);
+		settings.exposure=0;
+		glBindFramebuffer(GL_FRAMEBUFFER,scene);
+		glClearColor(.22f,.22f,.22f,1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(W/2-80,H/2-80,160,160);
+		glClearColor(.95f,.78f,.35f,1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glDisable(GL_SCISSOR_TEST);
+		pass.setAtmosphere(new float[]{.012f,.018f,.04f});
+		settings.night=100;
+		ByteBuffer base=original();
+		measure("night-lighting",base,false);
+		settings.night=0;
+		pass.setAtmosphere(null);
+		assertFalse(draw(false));
 	}
 
 

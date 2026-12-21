@@ -148,7 +148,8 @@ void gatherLighting(ivec2 pixel, vec3 center, vec3 view, out float shadow, out v
             }
         }
     }
-    shadow = clamp(shadow / max(weight, 0.001), 0.0, 0.85);
+    float occlusion = clamp(shadow / max(weight, 0.001), 0.0, 0.85);
+    shadow = occlusion * (0.87 + 0.13 * smoothstep(0.08,0.50,occlusion));
     bounce /= max(weight, 0.001);
 }
 
@@ -303,6 +304,7 @@ float mistOpacity(vec3 world) {
 }
 
 #include <weather.glsl>
+#include <exposure.glsl>
 
 void main() {
     vec4 center = scene(fUv);
@@ -354,7 +356,9 @@ void main() {
                 world = waterAtOutput(world, sampleUv);
                 view = normalize(cameraPosition - world);
                 float footprint = waterFootprint(world, view);
-                vec3 wave = waveSlope(world.xz, length(cameraPosition - world), footprint);
+                vec3 bedPoint;
+                float depthHint = hasBed && bottomAt(sampleUv,bedPoint) ? max(0.0,bedPoint.y-world.y) : 120.0;
+                vec3 wave = waveSlope(world.xz, length(cameraPosition - world), footprint, depthHint);
                 vec3 normal = normalize(vec3(wave.x, -1.0, wave.y));
                 if (naturalWater > 0.0)
                     surface = shadeWater(center.rgb, sampleUv, world, view, normal, wave.z, water, footprint);
@@ -414,5 +418,7 @@ void main() {
     if (sky) result = volumetricSky(result);
     if (weather.z > 0.0) result = cinematicGrade(result);
     result = cinematicScatter(result);
+    result = lightNight(result);
+    result = exposeScene(result);
     FragColor = vec4(result, center.a);
 }

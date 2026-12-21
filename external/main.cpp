@@ -40,6 +40,68 @@ static bool allowBorderless(bool testing) {
     }
 }
 
+struct ColorInfo {
+    HMONITOR monitor{};
+    bool hdr=false;
+    float white=1.f, peak=1.f;
+};
+
+static float sdrWhite(HMONITOR monitor) {
+    MONITORINFOEXW mi{};
+    mi.cbSize=sizeof mi;
+    if(!GetMonitorInfoW(monitor,&mi)) return 1.f;
+    UINT32 pathCount=0,modeCount=0;
+    if(GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS,&pathCount,&modeCount)!=ERROR_SUCCESS) return 1.f;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if(QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS,&pathCount,paths.data(),&modeCount,modes.data(),nullptr)!=ERROR_SUCCESS) return 1.f;
+    for(UINT32 i=0;i<pathCount;i++) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
+        name.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        name.header.size=sizeof name;
+        name.header.adapterId=paths[i].sourceInfo.adapterId;
+        name.header.id=paths[i].sourceInfo.id;
+        if(DisplayConfigGetDeviceInfo(&name.header)!=ERROR_SUCCESS || _wcsicmp(name.viewGdiDeviceName,mi.szDevice)) continue;
+        DISPLAYCONFIG_SDR_WHITE_LEVEL level{};
+        level.header.type=DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL;
+        level.header.size=sizeof level;
+        level.header.adapterId=paths[i].targetInfo.adapterId;
+        level.header.id=paths[i].targetInfo.id;
+        if(DisplayConfigGetDeviceInfo(&level.header)==ERROR_SUCCESS)
+            return std::clamp(level.SDRWhiteLevel/1000.f,1.f,6.f);
+    }
+    return 1.f;
+}
+
+static ColorInfo monitorColor(HWND source) {
+    ColorInfo info{};
+    info.monitor=MonitorFromWindow(source,MONITOR_DEFAULTTONEAREST);
+    com_ptr<IDXGIFactory1> factory;
+    if(FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.put_void()))) return info;
+    for(UINT a=0;;a++) {
+        com_ptr<IDXGIAdapter1> adapter;
+        if(factory->EnumAdapters1(a,adapter.put())!=S_OK) break;
+        for(UINT o=0;;o++) {
+            com_ptr<IDXGIOutput> output;
+            if(adapter->EnumOutputs(o,output.put())!=S_OK) break;
+            DXGI_OUTPUT_DESC desc{};
+            if(FAILED(output->GetDesc(&desc)) || desc.Monitor!=info.monitor) continue;
+            auto advanced=output.try_as<IDXGIOutput6>();
+            DXGI_OUTPUT_DESC1 color{};
+            if(advanced && SUCCEEDED(advanced->GetDesc1(&color))) {
+                info.hdr=color.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+                if(info.hdr) {
+                    info.white=sdrWhite(info.monitor);
+                    float maxNits=color.MaxLuminance>0?color.MaxLuminance:600.f;
+                    info.peak=std::clamp(maxNits/80.f,info.white,25.f);
+                }
+            }
+            return info;
+        }
+    }
+    return info;
+}
+
 struct Capture {
     GraphicsCaptureItem item{nullptr};
     Direct3D11CaptureFramePool pool{nullptr};
@@ -48,8 +110,10 @@ struct Capture {
     int width{}, height{};
     int64_t stamp{}, lastPacket{};
     double period{};
+    bool floating=false;
+    int colorMode=0;
 
-    Capture(Gpu& gpu, HWND source) {
+    Capture(Gpu& gpu, HWND source, int mode=0, bool hdrDesktop=false) : floating(mode!=0 && hdrDesktop), colorMode(mode) {
         if (!GraphicsCaptureSession::IsSupported()) throw hresult_error(E_NOTIMPL,L"Captura indisponivel no Windows.");
         auto factory=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
         check_hresult(factory->CreateForWindow(source,winrt::guid_of<GraphicsCaptureItem>(),winrt::put_abi(item)));
@@ -61,7 +125,7 @@ struct Capture {
         winrt::com_ptr<IInspectable> inspectable;
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.get(),inspectable.put()));
         auto device=inspectable.as<Direct3D11::IDirect3DDevice>();
-        pool=Direct3D11CaptureFramePool::CreateFreeThreaded(device, DirectXPixelFormat::B8G8R8A8UIntNormalized,3,size);
+        pool=Direct3D11CaptureFramePool::CreateFreeThreaded(device, floating?DirectXPixelFormat::R16G16B16A16Float:DirectXPixelFormat::B8G8R8A8UIntNormalized,3,size);
         signal=std::make_shared<winrt::handle>(CreateEventW(nullptr,FALSE,FALSE,nullptr));
         check_bool(bool(*signal));
         pool.FrameArrived([event=signal](auto&&,auto&&) { SetEvent(event->get()); });
@@ -69,7 +133,7 @@ struct Capture {
         session.IsCursorCaptureEnabled(false);
         session.IsBorderRequired(false);
         if(session.IsBorderRequired()) throw hresult_error(E_ACCESSDENIED,L"Window capture requires a border.");
-        gpu.resize(width,height);
+        gpu.resize(width,height,floating);
         session.StartCapture();
     }
     ~Capture() {
@@ -103,11 +167,12 @@ struct Capture {
         check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),input.put_void()));
         D3D11_TEXTURE2D_DESC d{};
         input->GetDesc(&d);
-        if(d.Width<gpu.w || d.Height<gpu.h || d.Format!=Gpu::bgra)
+        if(d.Width<gpu.w || d.Height<gpu.h || d.Format!=(floating?DXGI_FORMAT_R16G16B16A16_FLOAT:Gpu::bgra))
             throw hresult_error(E_FAIL,L"Formato de captura inesperado.");
         std::swap(gpu.newer,gpu.older);
         D3D11_BOX region{0,0,0,gpu.w,gpu.h,1};
-        gpu.ctx->CopySubresourceRegion(gpu.newer.data.get(),0,0,0,0,input.get(),0,&region);
+        gpu.ctx->CopySubresourceRegion(floating?gpu.floatInput.data.get():gpu.newer.data.get(),0,0,0,0,input.get(),0,&region);
+        if(floating) gpu.convertCapture(colorMode);
         gpu.newer.needsMips=true;
         stamp=lastPacket;
         return true;
@@ -208,22 +273,24 @@ struct Schedule {
 struct Control {
     int factor=1;
     int strength=0;
+    int colorMode=0;
     bool enabled=false, adaptive=true, neural=false, loggedIn=false, split=false;
 
     // One complete 4-byte state per update. Reject unknown versions and out-of-range values.
     bool apply(const BYTE (&data)[4]) {
-        if(data[0]!=1 || (data[1]&~55) || data[2]<1 || data[2]>8 || data[3]>100) return false;
+        if(data[0]!=1 || (data[1]&~247) || (data[1]>>6)==3 || data[2]<1 || data[2]>8 || data[3]>100) return false;
         enabled=data[1]&1;
         adaptive=data[1]&2;
         neural=data[1]&4;
         loggedIn=data[1]&16;
         split=data[1]&32;
+        colorMode=data[1]>>6;
         factor=data[2];
         strength=data[3];
         return true;
     }
 
-    bool capturing() const { return enabled && loggedIn && (factor>1 || amount()>0); }
+    bool capturing() const { return enabled && loggedIn && (factor>1 || amount()>0 || colorMode!=0); }
     int outputFps(int presented, int generated, ULONGLONG elapsed) const {
         if(!capturing() || factor==1 || generated==0 || !elapsed) return 0;
         return int((presented*1000ULL + elapsed/2)/elapsed);
@@ -271,6 +338,8 @@ struct Timing {
 
 struct Session {
     HWND source;
+    ColorInfo color;
+    int colorMode;
     Gpu gpu;
     Capture capture;
     Window window;
@@ -280,7 +349,7 @@ struct Session {
     bool history=false;
     int hz, slots=1, drawn=1, presented=0, generated=0;
     bool allowed=false, visible=false;
-    ULONGLONG last=0, statsStart=GetTickCount64(), lastProgress=statsStart;
+    ULONGLONG last=0, statsStart=GetTickCount64(), lastProgress=statsStart, lastColorCheck=statsStart;
 
     void protect(const MaskPacket& mask) {
         RECT frame{};
@@ -299,9 +368,26 @@ struct Session {
     }
     ~Session() { ShowWindow(window.handle,SW_HIDE); puts("FPS 0"); }
 
-    explicit Session(HWND hwnd) : source(hwnd), capture(gpu,source),
-        window(true,0,0,capture.width,capture.height),display(gpu,window.handle),hz(refreshRate(hwnd)) {
+    explicit Session(HWND hwnd,int mode=0) : source(hwnd),color(mode?monitorColor(hwnd):ColorInfo{}),
+        colorMode(mode),capture(gpu,source,mode,color.hdr),
+        window(true,0,0,capture.width,capture.height),display(gpu,window.handle,mode==1 && color.hdr),hz(refreshRate(hwnd)) {
+        gpu.hdrOutput=display.hdr;
+        gpu.whiteScale=color.white;
+        gpu.peakScale=color.peak;
+        if(mode==1) puts(display.hdr?"COLOR HDR":"COLOR SDR_FALLBACK");
+        else if(mode==2) puts("COLOR SDR");
+        else puts("COLOR DEFAULT");
         printf("Captura sem borda do DEV: %u x %u, monitor %d Hz.\n",gpu.w,gpu.h,hz);
+    }
+
+    bool colorChanged() {
+        if(!colorMode) return false;
+        auto now=GetTickCount64();
+        if(now-lastColorCheck<1000) return false;
+        lastColorCheck=now;
+        auto current=monitorColor(source);
+        return current.monitor!=color.monitor || current.hdr!=color.hdr ||
+            std::abs(current.white-color.white)>.02f || std::abs(current.peak-color.peak)>.05f;
     }
 
     void tick(const Control& state) {
@@ -418,7 +504,7 @@ static int managed(DWORD pid, bool probe) {
             Control previous=state;
             if(!ReadFile(pipe,data,4,&n,nullptr) || n!=4 || !state.apply(data)) return 4;
             bytes-=4;
-            if(!state.capturing()) active.reset();
+            if(!state.capturing() || previous.colorMode!=state.colorMode) active.reset();
             else if(active && (previous.factor!=state.factor || previous.adaptive!=state.adaptive))
                 active->resetRate();
             if(probe) printf("STATE %u %u %u\n",unsigned(data[1]),unsigned(state.factor),unsigned(state.strength));
@@ -445,7 +531,7 @@ static int managed(DWORD pid, bool probe) {
             continue;
         }
         try {
-            if(active && active->source!=target) active.reset();
+            if(active && (active->source!=target || active->colorChanged())) active.reset();
             if(!active) {
                 if(GetTickCount64()<retryAt) { Sleep(30); continue; }
                 if(!consent) {
@@ -453,7 +539,7 @@ static int managed(DWORD pid, bool probe) {
                     consent=true;
                     continue; // Recheck the parent and window after the system prompt.
                 }
-                active=std::make_unique<Session>(target);
+                active=std::make_unique<Session>(target,state.colorMode);
                 maskChanged=true;
             }
             if(maskChanged) {

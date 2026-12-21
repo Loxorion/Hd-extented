@@ -26,6 +26,17 @@ vec3 temporalResolve(vec3 current, vec3 result, vec3 world) {
     float confidence=1.0-smoothstep(footprint,footprint*2.0+2.0,error);
     if(confidence<=0.0) return result;
 
+    // Bilinear history crosses four depth samples. Reject color from a
+    // different silhouette when the four samples disagree in depth.
+    ivec2 corner=ivec2(floor(priorUv*size-.5));
+    vec4 depths=vec4(texelFetch(previousDepth,corner,0).r,
+        texelFetch(previousDepth,corner+ivec2(1,0),0).r,
+        texelFetch(previousDepth,corner+ivec2(0,1),0).r,
+        texelFetch(previousDepth,corner+ivec2(1,1),0).r);
+    float spread=max(max(depths.x,depths.y),max(depths.z,depths.w))-
+                 min(min(depths.x,depths.y),min(depths.z,depths.w));
+    confidence*=1.0-smoothstep(.0015,.010,spread);
+    if(confidence<=0.0) return result;
     vec3 old=textureLod(previousColor,priorUv,0.0).rgb;
     vec3 diff=abs(old-current);
     float mismatch=max(diff.r,max(diff.g,diff.b));
@@ -38,7 +49,8 @@ vec3 temporalResolve(vec3 current, vec3 result, vec3 world) {
         high=max(high,c);
     }
     // At high contrast and disocclusions favor current-frame color.
-    confidence*=1.0-smoothstep(.035,.11,mismatch);
+    confidence*=1.0-smoothstep(.025,.085,mismatch);
+    confidence*=1.0-smoothstep(.035,.15,length(offset));
     confidence*=1.0-smoothstep(.15,.65,dot(high-low,LUMA));
     float weight=temporalStrength*.58*confidence;
     return clamp(result+(clamp(old,low,high)-current)*weight,0.0,1.0);

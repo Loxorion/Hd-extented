@@ -9,7 +9,7 @@ import net.runelite.client.config.Units;
 
 @ConfigGroup("hdextended")
 public interface HdExtendedConfig extends Config {
-	String VERSION = "0.11.0";
+	String VERSION = "0.12.0";
 
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	@interface Portuguese {
@@ -287,6 +287,19 @@ public interface HdExtendedConfig extends Config {
 		description = "Remembers Enable when restarting DEV. Capture starts only after login.")
 	default boolean externalAutoStart() { return true; }
 
+	enum ColorMode {
+		NORMAL("Default"), FORCE_HDR("SDR to HDR"), FORCE_SDR("HDR to SDR");
+		private final String label;
+		ColorMode(String label) { this.label = label; }
+		@Override public String toString() { return label; }
+	}
+
+	@Portuguese(name = "Saída SDR/HDR", tip = "HDR amplia os realces SDR em uma saída HDR quando o Windows estiver em HDR. SDR converte a captura HDR para saída SDR. Requer processamento externo ativo.")
+	@ConfigItem(keyName = "colorMode", name = "SDR/HDR output", position = 6, section = EXTERNAL,
+		description = "HDR expands SDR highlights into HDR output when Windows HDR is active. SDR tone maps HDR capture into SDR output. Requires external processing.")
+	default ColorMode colorMode() { return ColorMode.NORMAL; }
+
+
 	@Portuguese(name = "Atmosfera e clima", tip = "Nuvens volumétricas, raios solares e iluminação cinematográfica.")
 	@ConfigSection(name = "Atmosphere and weather", description = "Volumetric clouds, sun rays and cinematic lighting.", position = 9)
 	String ATMOSPHERE = "atmosphere";
@@ -311,6 +324,21 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(keyName = "sunRays", name = "Volumetric sun rays", section = ATMOSPHERE, position = 3,
 		description = "Intensity of atmospheric light scattering with visible scene occlusion.")
 	default int sunRays() { return 40; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Exposição automática", tip = "Adapta gradualmente a luminância da cena à luz ambiente. Zero desliga.")
+	@ConfigItem(keyName = "autoExposure", name = "Auto exposure", section = ATMOSPHERE, position = 4,
+		description = "Gradually adapts scene luminance to ambient light. Zero disables.")
+	default int autoExposure() { return 35; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@Portuguese(name = "Iluminação noturna", tip = "Realça suavemente fontes luminosas nas noites, preservando sombras e cores do ambiente.")
+	@ConfigItem(keyName = "nightLighting", name = "Night lighting", section = ATMOSPHERE, position = 5,
+		description = "Gently enhances visible light sources at night while preserving dark areas and environment colors.")
+	default int nightLighting() { return 35; }
+
 
 
 	@Portuguese(name = "Água", tip = "Material, ondas e reflexos em perspectiva")
