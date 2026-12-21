@@ -318,9 +318,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 	@Inject
 	private UIShaderProgram uiProgram;
 	private ScenePresentationEffect scenePresentationEffect;
-	private int configuredSwapInterval;
-	private boolean temporaryVsync;
-	private boolean vsyncRejected;
 
 	@Inject
 	private SceneManager sceneManager;
@@ -551,7 +548,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 			if (scenePresentationEffect == effect)
 				return;
 			if (scenePresentationEffect != null && lwjglInitialized) {
-				setFramePacing(false);
 				scenePresentationEffect.destroyTarget();
 				scenePresentationEffect.destroyShader();
 			}
@@ -567,7 +563,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 			if (scenePresentationEffect != effect)
 				return;
 			if (lwjglInitialized) {
-				setFramePacing(false);
 				effect.destroyTarget();
 				effect.destroyShader();
 			}
@@ -1560,34 +1555,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 
 	/** Presents the scene, optionally through an add-on, before the interface is drawn. */
 	public void presentScene(boolean clearOutsideViewport) {
-		presentScene(clearOutsideViewport, null);
-	}
-
-	// Never change the saved 117 HD settings or the client's simulation target.
-	private boolean setFramePacing(boolean wanted) {
-		if (!wanted) {
-			if (temporaryVsync)
-				awtContext.setSwapInterval(configuredSwapInterval);
-			temporaryVsync = vsyncRejected = false;
-			return false;
-		}
-		if (configuredSwapInterval == 1 || temporaryVsync)
-			return true;
-		if (!vsyncRejected) {
-			temporaryVsync = awtContext.setSwapInterval(1) == 1;
-			if (!temporaryVsync) {
-				awtContext.setSwapInterval(configuredSwapInterval);
-				vsyncRejected = true;
-				log.warn("Local frame generation requires a synchronized swap interval.");
-			}
-		}
-		return temporaryVsync;
-	}
-
-	public void presentScene(boolean clearOutsideViewport, Runnable intermediate) {
-		boolean paced = setFramePacing(intermediate != null && scenePresentationEffect != null &&
-			!orthographicProjection && isClientInFocus && !isClientMinimized && !frameTimer.isActive() &&
-			scenePresentationEffect.wantsIntermediateFrames());
 		int targetFramebuffer = awtContext.getFramebuffer(false);
 		if (clearOutsideViewport) {
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
@@ -1598,7 +1565,7 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		int filter = config.sceneScalingMode().glFilter;
 		if (scenePresentationEffect != null && scenePresentationEffect.draw(
 			fboScene, sceneColorFormat, sceneResolution, sceneViewport, targetFramebuffer, vaoTri,
-			filter, renderer instanceof ZoneRenderer && !orthographicProjection, invViewProjMatrix, viewProjMatrix, cameraPosition, paced ? intermediate : null))
+			filter, renderer instanceof ZoneRenderer && !orthographicProjection, invViewProjMatrix, viewProjMatrix, cameraPosition))
 			return;
 
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, fboScene);
@@ -2271,8 +2238,6 @@ public class HdPlugin extends Plugin implements ScenePresentationHost {
 		}
 
 		int actualSwapInterval = awtContext.setSwapInterval(swapInterval);
-		configuredSwapInterval = actualSwapInterval;
-		temporaryVsync = vsyncRejected = false;
 		if (actualSwapInterval != swapInterval) {
 			log.info("unsupported swap interval {}, got {}", swapInterval, actualSwapInterval);
 		}

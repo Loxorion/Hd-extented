@@ -68,6 +68,7 @@ float4 Output(Vertex v) : SV_Target {
         return float4(hud.Load(int3(int2(v.pos.xy), 0)).rgb, 1);
     }
     float3 rgb = newer.SampleLevel(linearClamp, uv, 0).rgb;
+    if (spare.x > 0 && uv.x < 0.5) return float4(rgb, 1);
     float2 sampleAt = uv;
     if (phase < 1) {
         float2 guess = motion.SampleLevel(linearClamp, uv, 0).xy * pixel;

@@ -22,7 +22,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 	private final HdExtendedConfig config;
 	private final WaterMask water = new WaterMask();
 	private final WaterBed bed = new WaterBed();
-	private final MotionFrames frames = new MotionFrames();
 	private int originX, originZ;
 	private float time;
 	private final float[] sunlight = { 0, -1, 0 };
@@ -43,7 +42,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 	@Override
 	public void initialize() {
 		program.destroy();
-		frames.initialize(new ShaderIncludes().addIncludePath(ResourcePath.path(ScenePresentation.class)));
 		if (org.lwjgl.opengl.GL.getCapabilities().OpenGL42 && compile(true))
 			return;
 		compile(false);
@@ -63,13 +61,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 
 	@Override
 	public void destroyShader() {
-		frames.destroyShader();
 		program.destroy();
 	}
 
 	@Override
 	public void destroyTarget() {
-		frames.reset();
 		water.destroy();
 		bed.destroy();
 		releaseTarget();
@@ -166,10 +162,8 @@ public class ScenePresentation implements ScenePresentationEffect {
 		this.originZ = originZ;
 		this.time = time;
 		System.arraycopy(lightDirection, 0, sunlight, 0, 3);
-		Preview mode = config.preview();
-		boolean material = mode != Preview.REFLECTIONS && config.naturalWater() > 0;
-		boolean wantsWater = mode != Preview.OCCLUSION && mode != Preview.INDIRECT &&
-			(material || config.waterReflections() > 0);
+		boolean material = config.naturalWater() > 0;
+		boolean wantsWater = material || config.waterReflections() > 0;
 		water.prepare(sceneFramebuffer, resolution, samples,
 			wantsWater && perspective && program.isValid() && !targetUnavailable && !depthUnavailable);
 		bed.begin(material && water.ready());
@@ -180,49 +174,30 @@ public class ScenePresentation implements ScenePresentationEffect {
 		bed.capture(sceneFramebuffer, format, resolution);
 	}
 
-	@Override
-	public boolean wantsIntermediateFrames() {
-		return config.frameGeneration().factor > 1 && config.preview() == Preview.NORMAL &&
-			frames.available() && !targetUnavailable && !depthUnavailable && program.isValid();
-	}
-
 	/** Resolves the scene and draws it to the canvas without touching the interface texture. */
 	@Override
 	public boolean draw(int sceneFramebuffer, int format, int[] resolution, int[] viewport,
 		int targetFramebuffer, int fullscreenVao, int filter, boolean hasSceneDepth,
-		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition, Runnable presentIntermediate) {
+		float[] inverseViewProjection, float[] viewProjection, float[] cameraPosition) {
 		Preview preview = config.preview();
-		boolean waterOnly = preview == Preview.WATER_ONLY;
-		boolean isolate = waterOnly || preview == Preview.OCCLUSION || preview == Preview.INDIRECT || preview == Preview.REFLECTIONS;
-		int sharpness = isolate ? 0 : percent(config.extendedSharpness());
-		int clarity = isolate ? 0 : percent(config.clarity());
-		int bloom = isolate ? 0 : percent(config.bloom());
-		int contactOcclusion = hasSceneDepth && (!isolate || preview == Preview.OCCLUSION)
-			? percent(config.extendedContactOcclusion()) : 0;
-		int indirect = hasSceneDepth && (!isolate || preview == Preview.INDIRECT)
-			? percent(config.indirectLight()) : 0;
-		int reflections = hasSceneDepth && water.ready() && (!isolate || waterOnly || preview == Preview.REFLECTIONS)
-			? percent(config.waterReflections()) : 0;
-		int material = hasSceneDepth && water.ready() && (!isolate || waterOnly) ? percent(config.naturalWater()) : 0;
+		int sharpness = percent(config.extendedSharpness());
+		int clarity = percent(config.clarity());
+		int bloom = percent(config.bloom());
+		int contactOcclusion = hasSceneDepth ? percent(config.extendedContactOcclusion()) : 0;
+		int indirect = hasSceneDepth ? percent(config.indirectLight()) : 0;
+		int reflections = hasSceneDepth && water.ready() ? percent(config.waterReflections()) : 0;
+		int material = hasSceneDepth && water.ready() ? percent(config.naturalWater()) : 0;
 		int waves = percent(config.waves());
 		int foam = percent(config.foam());
-		int factor = hasSceneDepth && presentIntermediate != null && wantsIntermediateFrames()
-			? config.frameGeneration().factor : 1;
-		if (factor == 1) {
-			if (config.frameGeneration().factor == 1)
-				frames.reset();
-			else
-				frames.invalidate();
-		}
-		boolean needsDepth = factor > 1 || contactOcclusion + indirect + reflections + material > 0;
+		boolean needsDepth = contactOcclusion + indirect + reflections + material > 0;
 		boolean traceBed = material > 0 && config.traceBed();
-		HdExtendedConfig.Reconstruction method = isolate ? HdExtendedConfig.Reconstruction.STANDARD : config.reconstruction();
+		HdExtendedConfig.Reconstruction method = config.reconstruction();
 		if (method == HdExtendedConfig.Reconstruction.OPTI_FSR && program.outputSize == null)
 			method = HdExtendedConfig.Reconstruction.LANCZOS;
 		if (method == HdExtendedConfig.Reconstruction.LANCZOS && resolution[0] >= viewport[2] && resolution[1] >= viewport[3])
 			method = HdExtendedConfig.Reconstruction.STANDARD;
 		boolean colorEffects = sharpness + clarity + bloom > 0 || method != HdExtendedConfig.Reconstruction.STANDARD;
-		if (!colorEffects && !needsDepth && (isolate || preview == Preview.NORMAL)) {
+		if (!colorEffects && !needsDepth && preview == Preview.NORMAL) {
 			if (framebuffer != 0 || targetUnavailable)
 				destroyTarget();
 			return false;
@@ -270,18 +245,12 @@ public class ScenePresentation implements ScenePresentationEffect {
 		if (reflections + material > 0 && (!useDepth || !water.resolve(resolution))) {
 			material = 0;
 			reflections = 0;
-			if (preview == Preview.REFLECTIONS || waterOnly)
-				return false;
 		}
-		if (!colorEffects && !useDepth && (isolate || preview == Preview.NORMAL))
+		if (!colorEffects && !useDepth && preview == Preview.NORMAL)
 			return false;
 
-		boolean interpolating = useDepth && factor > 1 && frames.begin(viewport, factor);
-		if (!interpolating) {
-			frames.invalidate();
-			glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
-			glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-		}
+		glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
+		glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 		glColorMask(true, true, true, true);
 		glDisable(GL_BLEND);
 		glDisable(GL_CULL_FACE);
@@ -331,11 +300,6 @@ public class ScenePresentation implements ScenePresentationEffect {
 		glBindVertexArray(0);
 		glUseProgram(0);
 		int drawError = glGetError();
-		if (drawError == GL_NO_ERROR && interpolating) {
-			frames.finish(targetFramebuffer, viewport, fullscreenVao, depthTexture, inverseViewProjection,
-				viewProjection, cameraPosition, originX, originZ, time, presentIntermediate);
-			drawError = glGetError();
-		}
 		if (drawError != GL_NO_ERROR) {
 			log.warn("HD Extended presentation failed (OpenGL error {}). Using standard scene presentation.", drawError);
 			releaseTarget();
@@ -344,11 +308,11 @@ public class ScenePresentation implements ScenePresentationEffect {
 		}
 		long settings = sharpness | (clarity << 8) | (bloom << 16) | (contactOcclusion << 24)
 			| ((long) preview.ordinal() << 32) | (useDepth ? 1L << 40 : 0)
-			| ((long) indirect << 41) | ((long) reflections << 48) | ((long) (interpolating ? factor : 1) << 56);
+			| ((long) indirect << 41) | ((long) reflections << 48);
 		int waterSettings = material | (waves << 8) | (foam << 16) | (traceBed ? 1 << 24 : 0) | (method.ordinal() << 25);
 		if (settings != lastSettings || waterSettings != lastWaterSettings) {
-			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}, water={}, waves={}, foam={}, traceBed={}, reconstruction={}, localFactor={}",
-				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth, material, waves, foam, traceBed, method, interpolating ? factor : 1);
+			log.info("HD Extended presented {}x{}: mode={}, sharpness={}, clarity={}, bloom={}, GTAO={}, SSGI={}, SSR={}, depth={}, water={}, waves={}, foam={}, traceBed={}, reconstruction={}",
+				resolution[0], resolution[1], preview, sharpness, clarity, bloom, contactOcclusion, indirect, reflections, useDepth, material, waves, foam, traceBed, method);
 			lastWaterSettings = waterSettings;
 			lastSettings = settings;
 		}

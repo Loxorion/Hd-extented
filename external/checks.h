@@ -121,6 +121,13 @@ static int test() {
     require(schedule.count(4,1./60,240,false)==1,L"History not reset");
     require(schedule.count(4,1./60,240,true)==4,L"4x");
     require(schedule.count(2,1./60,240,true)==2,L"2x");
+    require(schedule.count(3,1./60,240,true)==3,L"3x");
+    require(schedule.count(4,1./150,239,true,false)==4,L"Fixed 4x");
+    Control control;
+    const BYTE valid[]={1,63,3,72}, invalid[]={1,8,5,100};
+    require(control.apply(valid) && control.enabled && control.adaptive && control.loggedIn &&
+        control.split && control.hud && control.factor==3 && std::abs(control.amount()-.72f)<.001f,L"Control packet");
+    require(!control.apply(invalid),L"Invalid packet");
     int sum=0;
     for(int i=0;i<150;++i) sum+=schedule.count(4,1./150,239,true);
     require(sum==239,L"Fractional frame rate");
@@ -163,7 +170,15 @@ static int test() {
     }
     gpu.draw(out.rtv.get(),1,true,false);
     require(pixels(gpu,out)!=b,L"Neural filter produced no change");
-    puts("Local neural filter OK");
+    gpu.draw(out.rtv.get(),1,.65f,false,false,true);
+    auto split=pixels(gpu,out);
+    int changed=0;
+    for(UINT i=0;i<split.size();++i) {
+        if(i%gpu.w<gpu.w/2) require(split[i]==b[i],L"Split left side changed");
+        else if(split[i]!=b[i]) ++changed;
+    }
+    require(changed>0,L"Split right side unchanged");
+    puts("Local neural filter and split OK");
     testCapture(gpu);
     puts("SELF-TEST PASSED");
     return 0;

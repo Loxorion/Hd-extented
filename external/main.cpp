@@ -138,13 +138,35 @@ struct Window {
 
 struct Schedule {
     double credit{};
-    int count(int limit, double inputPeriod, int hz, bool valid) {
-        if(!valid || inputPeriod<=0) { credit=0; return 1; }
+    int count(int limit, double inputPeriod, int hz, bool valid, bool adaptive=true) {
+        if(!valid || !adaptive || inputPeriod<=0) { credit=0; return valid && !adaptive ? limit : 1; }
         double slots=std::clamp(inputPeriod*hz,1.,double(limit))+credit;
         int n=std::clamp(int(std::round(slots)),1,limit);
         credit=slots-n;
         return n;
     }
+};
+
+struct Control {
+    int factor=1;
+    int strength=0;
+    bool enabled=false, adaptive=true, neural=false, hud=true, loggedIn=false, split=false;
+
+    // One complete 4-byte state per update. Reject unknown versions and out-of-range values.
+    bool apply(const BYTE (&data)[4]) {
+        if(data[0]!=1 || data[1]>63 || data[2]<1 || data[2]>4 || data[3]>100) return false;
+        enabled=data[1]&1;
+        adaptive=data[1]&2;
+        neural=data[1]&4;
+        hud=data[1]&8;
+        loggedIn=data[1]&16;
+        split=data[1]&32;
+        factor=data[2];
+        strength=data[3];
+        return true;
+    }
+
+    float amount() const { return neural ? strength/100.f : 0.f; }
 };
 
 struct Session {
@@ -166,7 +188,7 @@ struct Session {
         printf("Captura da janela ativa: %u x %u, monitor %d Hz.\n",gpu.w,gpu.h,hz);
     }
 
-    void tick(int factor, bool neural, bool hud) {
+    void tick(const Control& state) {
         ULONGLONG now=GetTickCount64();
         if((!last && now-started>3500) || (last && now-last>8000))
             throw hresult_error(E_ABORT,L"O Windows nao entregou imagens da janela.");
@@ -186,7 +208,7 @@ struct Session {
             if(!capture.read(gpu)) return;
             last=GetTickCount64();
             bool continuous=before && capture.stamp-before<1'250'000 && visible;
-            slots=schedule.count(factor,capture.period,hz,continuous);
+            slots=schedule.count(state.factor,capture.period,hz,continuous,state.adaptive);
             drawn=0;
             if(slots>1) gpu.estimateMotion();
         }
@@ -198,15 +220,14 @@ struct Session {
             hz=refreshRate(source);
             double s=(now-statsStart)*.001;
             wchar_t text[128];
-            swprintf_s(text,L"%dx max  |  Entrada %.0f  Saida %.0f  Gerados %.0f  |  %ls",factor,
-                capture.packets/s,presented/s,generated/s,neural?L"Neural local":L"Normal");
+            swprintf_s(text,L"%dx %ls  |  Entrada %.0f  Saida %.0f  Gerados %.0f  |  %ls",state.factor,state.adaptive?L"max":L"fixo",
+                capture.packets/s,presented/s,generated/s,state.amount()>0?L"Neural":L"Normal");
             gpu.status(text);
-            printf("%ls    (apresentacoes enviadas/s)\n",text);
             statsStart=now;
             presented=generated=capture.packets=0;
         }
         ++drawn;
-        gpu.draw(display.view.get(),float(drawn)/slots,neural,hud);
+        gpu.draw(display.view.get(),float(drawn)/slots,state.amount(),state.hud,false,state.split);
         check_hresult(display.chain->Present(1,0));
         allowed=false;
         ++presented;
@@ -224,57 +245,72 @@ struct Session {
 
 #include "checks.h"
 
-static void run() {
-    const int keys[]={VK_F8,VK_F9,VK_F10,VK_F11,VK_F12};
-    for(int i=0;i<5;++i) {
-        if(!RegisterHotKey(nullptr,i+1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,keys[i]))
-            throw hresult_error(E_FAIL,L"Atalho em uso. Confira se outra copia ja esta aberta.");
+// Private inherited pipes only. The parent passes its own PID, never an account or a window title.
+static bool ownedTarget(HWND target, DWORD pid) {
+    DWORD owner=0;
+    return target && GetWindowThreadProcessId(target,&owner) && owner==pid && runeLite(target);
+}
+
+static int managed(DWORD pid, bool probe) {
+    HANDLE pipe=GetStdHandle(STD_INPUT_HANDLE);
+    if(GetFileType(pipe)!=FILE_TYPE_PIPE || (!probe && pid==0)) return 2;
+    if(!probe) {
+        for(int i=0;i<5;++i) {
+            if(!RegisterHotKey(nullptr,i+1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F8+i)) {
+                printf("KEY_BUSY %d\n",8+i);
+                if(i==4) return 3;
+            }
+        }
     }
-    SetConsoleTitleW(L"HD Extended Externo | Ctrl+Alt+F12 para sair");
-    puts("HD EXTENDED  |  EXTERNO\n"
-         "Abra o RuneLite normal. Com o jogo em primeiro plano, pressione Ctrl+Alt+F8.\n"
-         "Ctrl+Alt+F8   Iniciar / parar captura da janela\n"
-         "Ctrl+Alt+F9   Alternar limite de geracao 4x, 2x ou 1x\n"
-         "Ctrl+Alt+F10  Filtro neural local (sem DLSS)\n"
-         "Ctrl+Alt+F11  Mostrar / ocultar contadores\n"
-         "Ctrl+Alt+F12  Sair e remover a sobreposicao\n"
-         "Alt+Tab encerra a captura. Use F8 com Ctrl+Alt para retomar.\n"
-         "Inicial: 4x maximo, filtro desligado. Nao grava imagens.");
+    Control state;
     std::unique_ptr<Session> active;
-    int factor=4;
-    bool neural=false, hud=true;
+    printf("READY 1\n");
+    ULONGLONG retryAt=0;
+    int failures=0;
     for(;;) {
-        try {
-            MSG msg{};
-            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
-                if(msg.message==WM_QUIT) return;
-                if(msg.message==WM_HOTKEY) {
-                    switch(msg.wParam) {
-                    case 1:
-                        if(active) { active.reset(); puts("Captura encerrada."); }
-                        else {
-                            HWND target=GetForegroundWindow();
-                            if(runeLite(target)) active=std::make_unique<Session>(target);
-                            else puts("Coloque a janela do RuneLite em primeiro plano e tente novamente.");
-                        }
-                        break;
-                    case 2: factor=factor==4?2:factor==2?1:4; printf("Limite: %dx\n",factor); break;
-                    case 3: neural=!neural; printf("Neural local: %s\n",neural?"ligado":"desligado"); break;
-                    case 4: hud=!hud; break;
-                    case 5: return;
-                    }
-                } else { TranslateMessage(&msg); DispatchMessageW(&msg); }
-            }
-            if(!active) { WaitMessage(); continue; }
-            if(active->source!=GetForegroundWindow() || !runeLite(active->source)) {
-                active.reset();
-                puts("Janela sem foco. Captura encerrada.");
-                continue;
-            }
-            active->tick(factor,neural,hud);
-        } catch(const hresult_error& err) {
+        DWORD bytes=0;
+        if(!PeekNamedPipe(pipe,nullptr,0,nullptr,&bytes,nullptr)) return 0;
+        while(bytes>=4) {
+            BYTE data[4];
+            DWORD n=0;
+            if(!ReadFile(pipe,data,4,&n,nullptr) || n!=4 || !state.apply(data)) return 4;
+            bytes-=4;
+            if(!state.enabled || !state.loggedIn) active.reset();
+            if(probe) printf("STATE %u %u %u\n",unsigned(data[1]),unsigned(state.factor),unsigned(state.strength));
+        }
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+            if(msg.message==WM_QUIT) return 0;
+            if(msg.message==WM_HOTKEY) {
+                if(msg.wParam==5) { puts("EXIT"); return 0; }
+                if(!ownedTarget(GetForegroundWindow(),pid)) continue;
+                if(msg.wParam==1 && state.enabled) {
+                    state.enabled=false;
+                    active.reset();
+                }
+                printf("KEY %u\n",unsigned(msg.wParam+7));
+            } else { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        }
+        HWND target=GetForegroundWindow();
+        if(probe || !state.enabled || !state.loggedIn || !ownedTarget(target,pid)) {
             active.reset();
-            printf("Captura encerrada (0x%08x). %ls\n",unsigned(err.code().value),err.message().c_str());
+            failures=0;
+            MsgWaitForMultipleObjectsEx(0,nullptr,60,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            continue;
+        }
+        try {
+            if(active && active->source!=target) active.reset();
+            if(!active) {
+                if(GetTickCount64()<retryAt) { Sleep(30); continue; }
+                active=std::make_unique<Session>(target);
+            }
+            active->tick(state);
+            if(active->visible) failures=0;
+        } catch(const hresult_error& e) {
+            active.reset();
+            printf("CAPTURE_ERROR %08x\n",unsigned(e.code().value));
+            if(++failures>=3) return 5;
+            retryAt=GetTickCount64()+400;
         }
     }
 }
@@ -290,11 +326,11 @@ int wmain(int argc, wchar_t** argv) {
         wc.lpszClassName=L"HDExternalView";
         check_bool(RegisterClassW(&wc)!=0);
         if(argc==2 && !wcscmp(argv[1],L"--test")) return test();
-        run();
-        return 0;
+        if(argc==2 && !wcscmp(argv[1],L"--probe")) return managed(0,true);
+        if(argc==3 && !wcscmp(argv[1],L"--dev")) return managed(wcstoul(argv[2],nullptr,10),false);
+        return 2;
     } catch(const hresult_error& e) {
         printf("Erro 0x%08x: %ls\n",unsigned(e.code().value),e.message().c_str());
-        if(argc==1) Sleep(5000);
         return 1;
     }
 }

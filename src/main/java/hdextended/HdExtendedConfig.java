@@ -11,12 +11,7 @@ import net.runelite.client.config.Units;
 public interface HdExtendedConfig extends Config {
 	enum Preview {
 		NORMAL("Normal"),
-		SPLIT("Comparar"),
-		DIFFERENCE("Diferença"),
-		OCCLUSION("GTAO"),
-		INDIRECT("Luz indireta"),
-		REFLECTIONS("Reflexos"),
-		WATER_ONLY("Água");
+		SPLIT("Comparar");
 
 		private final String label;
 
@@ -33,7 +28,7 @@ public interface HdExtendedConfig extends Config {
 	@ConfigItem(
 		keyName = "preview",
 		name = "Visualização",
-		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita. Diferença amplia as mudanças em 5x. GTAO, Luz indireta, Reflexos e Água isolam cada efeito.",
+		description = "Comparar mostra 117 HD à esquerda e HD Extended à direita.",
 		position = 0
 	)
 	default Preview preview() {
@@ -115,7 +110,7 @@ public interface HdExtendedConfig extends Config {
 	default Reconstruction reconstruction() { return Reconstruction.STANDARD; }
 
 	enum FrameGeneration {
-		OFF("Desligado", 1), X2("2x local", 2), X4("4x local", 4);
+		OFF("Desligado", 1), X2("2x", 2), X3("3x", 3), X4("4x", 4);
 		private final String label;
 		final int factor;
 
@@ -128,9 +123,39 @@ public interface HdExtendedConfig extends Config {
 		public String toString() { return label; }
 	}
 
-	@ConfigItem(keyName = "frameGeneration", name = "MFG local", position = 7,
-		description = "Experimental. Interpola a cena antes da interface, em Normal e perspectiva. Usa VSync temporário. Pode reduzir FPS reais e aumentar a latência. Sem DLSS.")
-	default FrameGeneration frameGeneration() { return FrameGeneration.OFF; }
+	@ConfigSection(name = "Processamento externo", position = 7,
+		description = "O RuneLite DEV controla o processamento em segundo plano. Ctrl+Alt+F12 encerra.")
+	String EXTERNAL = "external";
+
+	@ConfigItem(keyName = "externalEnabled", name = "Ativar", position = 0, section = EXTERNAL,
+		description = "Processa apenas a janela deste RuneLite DEV enquanto você joga. Pausa ao perder o foco.")
+	default boolean externalEnabled() { return false; }
+
+	@ConfigItem(keyName = "frameGeneration", name = "Frame Generation", position = 1, section = EXTERNAL,
+		description = "Interpola imagens capturadas. Desligado mantém a imagem real. Pode acrescentar latência e rastros.")
+	default FrameGeneration frameGeneration() { return FrameGeneration.X4; }
+
+	@ConfigItem(keyName = "adaptiveFrames", name = "Multiplicador adaptativo", position = 2, section = EXTERNAL,
+		description = "Ajusta o multiplicador até o limite escolhido conforme a frequência do monitor. Desmarcar força o valor fixo e pode aumentar o atraso.")
+	default boolean adaptiveFrames() { return true; }
+
+	@ConfigItem(keyName = "externalNeural", name = "Filtro neural", position = 3, section = EXTERNAL,
+		description = "Realça os detalhes da imagem capturada com uma rede local. Independente do DLSS.")
+	default boolean externalNeural() { return false; }
+
+	@Range(min = 0, max = 100)
+	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "neuralStrength", name = "Intensidade neural", position = 4, section = EXTERNAL,
+		description = "Controla a força do filtro neural externo.")
+	default int neuralStrength() { return 65; }
+
+	@ConfigItem(keyName = "externalFps", name = "Mostrar FPS", position = 5, section = EXTERNAL,
+		description = "Mostra as imagens capturadas, enviadas e geradas por segundo.")
+	default boolean externalFps() { return true; }
+
+	@ConfigItem(keyName = "externalAutoStart", name = "Inicialização automática", position = 6, section = EXTERNAL,
+		description = "Lembra o estado de Ativar na próxima abertura do DEV. A captura só começa após entrar no jogo.")
+	default boolean externalAutoStart() { return true; }
 
 	@ConfigSection(name = "Água", description = "Material, ondas e reflexos em perspectiva", position = 8)
 	String WATER = "water";

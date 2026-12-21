@@ -8,5 +8,5 @@ if not exist bin mkdir bin
 fxc /nologo /O3 /T vs_5_0 /E Triangle /Vn vertexCode /Fh bin\vertex.h display.hlsl || exit /b 1
 fxc /nologo /O3 /T ps_5_0 /E Flow /Vn flowCode /Fh bin\flow.h display.hlsl || exit /b 1
 fxc /nologo /O3 /T ps_5_0 /E Output /Vn outputCode /Fh bin\output.h display.hlsl || exit /b 1
-cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /utf-8 /W4 /DUNICODE /D_UNICODE /DNOMINMAX /Fo:bin\ /Fe:bin\HD-Extended-Externo.exe main.cpp /link /SUBSYSTEM:CONSOLE windowsapp.lib d3d11.lib dxgi.lib dcomp.lib dwmapi.lib user32.lib gdi32.lib
+cl /nologo /std:c++20 /permissive- /EHsc /O2 /MT /utf-8 /W4 /DUNICODE /D_UNICODE /DNOMINMAX /Fo:bin\ /Fe:bin\HD-Extended-Externo.exe main.cpp /link /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup windowsapp.lib d3d11.lib dxgi.lib dcomp.lib dwmapi.lib user32.lib gdi32.lib
 exit /b %errorlevel%

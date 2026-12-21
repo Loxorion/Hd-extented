@@ -76,8 +76,8 @@ struct Gpu {
         motion=texture((w+7)/8,(h+7)/8,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
 
-    void draw(ID3D11RenderTargetView* dst, float phase, bool neural, bool status, bool estimate=false) {
-        Settings config{1.f/w,1.f/h,phase,neural?0.65f:0.f,status?float(hudW):0.f,status?float(hudH):0.f,{}};
+    void draw(ID3D11RenderTargetView* dst, float phase, float neural, bool status, bool estimate=false, bool split=false) {
+        Settings config{1.f/w,1.f/h,phase,neural,status?float(hudW):0.f,status?float(hudH):0.f,{split?1.f:0.f,0.f}};
         ctx->UpdateSubresource(constants.get(),0,nullptr,&config,0,0);
         D3D11_VIEWPORT vp{0,0,float(estimate?(w+7)/8:w),float(estimate?(h+7)/8:h),0,1};
         ctx->RSSetViewports(1,&vp);

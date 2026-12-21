@@ -28,11 +28,16 @@ public class CompanionBridgeTest {
 			.filter(java.util.Objects::nonNull)
 			.map(ConfigItem::keyName)
 			.collect(java.util.stream.Collectors.toSet());
-		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections", "naturalWater", "waves", "foam", "traceBed", "reconstruction", "frameGeneration"), keys);
+		Assert.assertEquals(java.util.Set.of("extendedSharpness", "extendedContactOcclusion", "clarity", "bloom", "preview", "indirectLight", "waterReflections", "naturalWater", "waves", "foam", "traceBed", "reconstruction", "frameGeneration",
+			"externalEnabled", "adaptiveFrames", "externalNeural", "neuralStrength", "externalFps", "externalAutoStart"), keys);
 		HdExtendedConfig defaults = new HdExtendedConfig() {};
 		Assert.assertEquals(HdExtendedConfig.Preview.NORMAL, defaults.preview());
 		Assert.assertFalse(defaults.traceBed());
-		Assert.assertEquals(HdExtendedConfig.FrameGeneration.OFF, defaults.frameGeneration());
+		Assert.assertArrayEquals(new HdExtendedConfig.Preview[] { HdExtendedConfig.Preview.NORMAL,
+			HdExtendedConfig.Preview.SPLIT }, HdExtendedConfig.Preview.values());
+		Assert.assertFalse(defaults.externalEnabled());
+		Assert.assertTrue(defaults.adaptiveFrames());
+		Assert.assertEquals(HdExtendedConfig.FrameGeneration.X4, defaults.frameGeneration());
 		Assert.assertEquals(HdExtendedConfig.Reconstruction.STANDARD, defaults.reconstruction());
 		Assert.assertTrue(defaults.clarity() > 0);
 		Assert.assertTrue(defaults.bloom() > 0);

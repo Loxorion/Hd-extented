@@ -109,7 +109,28 @@ tasks.register('importNormalPlugins') {
 	}
 }
 
+def displayExe = file('external/bin/HD-Extended-Externo.exe')
+def windowsDev = System.getProperty('os.name').startsWith('Windows')
+tasks.register('buildDisplay', Exec) {
+	onlyIf { windowsDev }
+	inputs.files(fileTree('external') { include '*.cpp', '*.h', '*.hlsl', 'build.cmd' },
+		file('src/main/resources/hdextended/neural.glsl'))
+	outputs.file(displayExe)
+	commandLine 'cmd.exe', '/d', '/c', 'external\\build.cmd'
+}
+
+tasks.named('test') {
+	if (windowsDev) {
+		dependsOn 'buildDisplay'
+		inputs.file(displayExe)
+	}
+}
+
 tasks.register('run', JavaExec) {
+	if (windowsDev) {
+		dependsOn 'buildDisplay'
+		systemProperty 'hdextended.display', displayExe.absolutePath
+	}
 	dependsOn 'importNormalPlugins'
 	classpath = sourceSets.test.runtimeClasspath
 	mainClass = pluginMainClass

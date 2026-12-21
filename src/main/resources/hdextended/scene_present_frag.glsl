@@ -10,17 +10,12 @@ uniform bool pixelated;
 
 // HdExtendedConfig.Preview
 const int SPLIT = 1;
-const int DIFFERENCE = 2;
-const int OCCLUSION = 3;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 uniform float contactOcclusion;
 uniform float indirectLight;
 uniform float waterReflections;
 uniform sampler2D waterCoverage;
 uniform mat4 viewProjection;
-const int INDIRECT = 4;
-const int REFLECTIONS = 5;
-const int WATER_ONLY = 6;
 uniform mat4 inverseViewProjection;
 uniform vec3 cameraPosition;
 
@@ -304,19 +299,6 @@ void main() {
             }
         }
     }
-    if (preview == INDIRECT) {
-        FragColor = vec4(sqrt(bounce), center.a);
-        return;
-    }
-    if (preview == REFLECTIONS) {
-        FragColor = vec4(reflection.rgb * reflection.a * waterReflections, center.a);
-        return;
-    }
-    if (preview == OCCLUSION) {
-        FragColor = vec4(vec3(1.0 - shadow), center.a);
-        return;
-    }
-
     vec3 result = center.rgb;
     if (reconstruction == 1)
         result = recoverLuma(center.rgb);
@@ -357,9 +339,5 @@ void main() {
         result = clamp(surface + (result - center.rgb) * (1.0 - 0.6 * water * naturalWater), 0.0, 1.0);
     if (reflection.a > 0.0)
         result = mix(result, reflection.rgb, reflection.a * waterReflections);
-    if (preview == WATER_ONLY)
-        result *= water;
-    if (preview == DIFFERENCE)
-        result = min(vec3(1.0), abs(result - center.rgb) * 5.0);
     FragColor = vec4(result, center.a);
 }
