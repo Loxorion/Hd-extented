@@ -386,7 +386,7 @@ final class GraphicsPanel implements AutoCloseable {
 			chooser.setDialogTitle(HdExtendedConfig.DISPLAY_NAME + " • " + owner.getText());
 			chooser.setFileFilter(new FileNameExtensionFilter(HdExtendedConfig.DISPLAY_NAME + " (*.json)", "json"));
 			chooser.setAcceptAllFileFilterUsed(false);
-			if (save) chooser.setSelectedFile(folder.resolve("117hd Extended.json").toFile());
+			if (save) chooser.setSelectedFile(folder.resolve("HD Extended.json").toFile());
 			int result = save ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
 			if (closed || result != JFileChooser.APPROVE_OPTION) return;
 			Path file = chooser.getSelectedFile().toPath();
@@ -398,8 +398,8 @@ final class GraphicsPanel implements AutoCloseable {
 				profiles.save(file, replace);
 			} else {
 				var values = profiles.read(file);
-				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do 117hd Extended e do 117 HD?"
-					: "Apply 117hd Extended and 117 HD graphics settings?")) return;
+				if (!confirm(owner, pt ? "Aplicar os ajustes gráficos do HD Extended e do 117 HD?"
+					: "Apply HD Extended and 117 HD graphics settings?")) return;
 				profiles.apply(manager, values);
 				previousCustom = null;
 				syncInputs();

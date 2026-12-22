@@ -1,6 +1,6 @@
-# Processamento externo do 117hd Extended
+# Processamento externo do HD Extended
 
-Use **RuneLite DEV → 117hd Extended → Processamento externo**. Não é preciso abrir outro aplicativo. O componente é um processo auxiliar sem console nem atalho. Ele usa a captura por janela do Windows, seu próprio dispositivo Direct3D 11 e uma sobreposição que deixa os cliques passarem. Não injeta DLLs, não usa a memória do jogo e não altera a instalação do RuneLite.
+Use **RuneLite DEV → HD Extended → Processamento externo**. Não é preciso abrir outro aplicativo. O componente é um processo auxiliar sem console nem atalho. Ele usa a captura por janela do Windows, seu próprio dispositivo Direct3D 11 e uma sobreposição que deixa os cliques passarem. Não injeta DLLs, não usa a memória do jogo e não altera a instalação do RuneLite.
 
 ## Controles
 
@@ -18,7 +18,7 @@ F8 a F10 funcionam com foco no DEV. F12 também encerra em segundo plano. O plug
 ## Como interpretar
 
 - O número amarelo no canto superior direito mostra as apresentações por segundo aceitas pela saída, incluindo os quadros interpolados. É uma medição de aproximadamente um segundo. O valor não representa a frequência física do painel.
-- O 117hd Extended usa um único contador enquanto está ativo. Mostra o FPS de saída com interpolação e o do RuneLite caso contrário. Ao desligar o plugin, o contador anterior é restaurado. O limite de FPS e o ping continuam independentes.
+- O HD Extended usa um único contador enquanto está ativo. Mostra o FPS de saída com interpolação e o do RuneLite caso contrário. Ao desligar o plugin, o contador anterior é restaurado. O limite de FPS e o ping continuam independentes.
 - O Windows precisa autorizar a captura sem borda. Sem essa permissão, a saída externa é desativada. O plugin não altera políticas nem permissões do computador.
 - O limite 8x admite até sete imagens intermediárias por intervalo. O modo adaptativo considera a frequência do monitor e o ritmo das capturas. Em 240 Hz, 30 FPS de entrada permitem até 8x, 40 permitem até 6x e 60 permitem até 4x. O multiplicador fixo pode aumentar a latência e descartar entradas mais recentes quando a saída está saturada.
 - A ferramenta estima movimento entre duas imagens consecutivas em seis escalas, nos dois sentidos a partir da v0.11.0. A correspondência inversa confiável ajuda a rejeitar trajetos inconsistentes nas oclusões. Desde a v0.8.3, compara os deslocamentos dos blocos vizinhos em duas escalas e verifica a cor e a luminância ao redor de cada ponto. O quadro anterior serve para confirmar a correspondência. A cor e o detalhe vêm do quadro mais recente, na posição corrigida quando a estimativa é confiável ou na posição original em caso de dúvida.

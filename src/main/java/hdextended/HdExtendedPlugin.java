@@ -95,7 +95,7 @@ public class HdExtendedPlugin extends Plugin {
 		} catch (PluginInstantiationException e) {
 			log.warn("Failed to stop HD Extended", e);
 		}
-		notifier.notify(pt() ? "Ative o 117 HD antes do 117hd Extended." : "Enable 117 HD before 117hd Extended.");
+		notifier.notify(pt() ? "Ative o 117 HD antes do HD Extended." : "Enable 117 HD before HD Extended.");
 	}
 
 	private boolean pt() {
@@ -197,8 +197,8 @@ public class HdExtendedPlugin extends Plugin {
 			case "EXIT":
 				settings.setConfiguration(GROUP, "externalEnabled", false);
 				if ("ERROR".equals(message))
-					notifier.notify(pt() ? "117hd Extended desativou o processamento externo. Confira o log do DEV."
-						: "117hd Extended disabled external processing. Check the DEV log.");
+					notifier.notify(pt() ? "HD Extended desativou o processamento externo. Confira o log do DEV."
+						: "HD Extended disabled external processing. Check the DEV log.");
 				break;
 			default:
 				if (message.startsWith("KEY_BUSY "))

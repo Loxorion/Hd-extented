@@ -60,7 +60,7 @@ public class HdPluginTest
 			for (Frame frame : Frame.getFrames())
 			{
 				if (frame.isVisible() && frame.getTitle().startsWith("RuneLite"))
-					frame.setTitle("RuneLite - " + HdExtendedConfig.DISPLAY_NAME + " (TESTE)");
+					frame.setTitle("RuneLite - " + HdExtendedConfig.DISPLAY_NAME + " (DEV)");
 			}
 
 			if (!useExistingSession && auth.map(manager::isPluginActive).orElse(false))

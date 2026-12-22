@@ -1,9 +1,9 @@
 @echo off
 setlocal
-title 117hd Extended - RuneLite DEV - Jagex Accounts
+title HD Extended - RuneLite DEV - Jagex Accounts
 cd /d "%~dp0"
 
-echo Iniciando 117 HD e 117hd Extended 0.13.1 no RuneLite DEV.
+echo Iniciando 117 HD e HD Extended 0.13.1 no RuneLite DEV.
 echo Sem sessao salva, use Jagex Accounts ^> Add Jagex Account.
 echo.
 

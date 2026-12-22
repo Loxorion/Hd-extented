@@ -1,4 +1,4 @@
-# 117hd Extended 0.13.1
+# HD Extended 0.13.1
 
 Desenvolvido por Loxorion. [Twitch.tv/Loxorion](https://www.twitch.tv/Loxorion).
 
@@ -6,7 +6,7 @@ Complemento experimental para o 117 HD. Os dois plugins têm configurações ind
 
 ## Distribution status / Estado da distribuição
 
-This is an experimental development build of 117hd Extended. It is not currently
+This is an experimental development build of HD Extended. It is not currently
 available through the RuneLite Plugin Hub. It requires a local 117 HD presentation
 bridge, and optional Windows frame generation uses a separate native executable.
 The published 117 HD plugin does not currently expose this extension interface.
@@ -25,13 +25,13 @@ dependam de APIs restritas. Consulte os [requisitos de submissão](https://githu
 O 117 HD permanece responsável por desenhar a cena 3D. A extensão registra um passe de apresentação opcional na etapa anterior à interface do jogo.
 
 - **117 HD** conserva os materiais, iluminação, sombras, ambientes e demais opções do projeto original.
-- **117hd Extended** realça os detalhes e os volumes da cena, espalha o brilho das regiões claras e calcula sombras de contato. Desativar o complemento retorna à apresentação convencional do 117 HD.
+- **HD Extended** realça os detalhes e os volumes da cena, espalha o brilho das regiões claras e calcula sombras de contato. Desativar o complemento retorna à apresentação convencional do 117 HD.
 
 ## Configurações e perfis
 
-Abra o atalho habitual **RuneLite DEV**, ative primeiro **117 HD** e depois **117hd Extended**. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
+No Windows, execute `Iniciar-HD-Extended.bat` ou use o atalho **RuneLite DEV** configurado para esse arquivo. O perfil DEV inicial ativa **117 HD** e **HD Extended** juntos. Se o 117 HD estiver desligado, a extensão recusa a ativação. Ao desativá-lo, a extensão também é desligada. Para voltar, ligue os dois nessa ordem.
 
-O painel ativo mostra **117hd Extended v0.13.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o 117hd Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
+O painel ativo mostra **HD Extended v0.13.1**. Em **Language**, selecione **Português** para traduzir as opções e dicas do complemento. O padrão é **English**. O idioma fica salvo no perfil do RuneLite e pode ser alterado em **Idioma**. A tradução abrange o HD Extended. Os menus do RuneLite e do 117 HD continuam com o idioma próprio.
 
 | English | Português | Ação |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ O painel ativo mostra **117hd Extended v0.13.1**. Em **Language**, selecione **P
 | Export… | Exportar… | Salva em JSON no local escolhido. |
 | Import… | Importar… | Valida o arquivo e pede confirmação antes de aplicar. |
 
-Os perfis incluem os efeitos do 117hd Extended, o multiplicador, o filtro neural e ajustes gráficos do 117 HD como distância, texturas, sombras, iluminação e ambiente. Ficam de fora idioma, ativação da captura, inicialização automática, localização, opções técnicas, credenciais e outros plugins. A importação atualiza apenas as chaves presentes no arquivo. Para desfazer uma troca de perfil, salve os ajustes atuais antes de carregar outro.
+Os perfis incluem os efeitos do HD Extended, o multiplicador, o filtro neural e ajustes gráficos do 117 HD como distância, texturas, sombras, iluminação e ambiente. Ficam de fora idioma, ativação da captura, inicialização automática, localização, opções técnicas, credenciais e outros plugins. A importação atualiza apenas as chaves presentes no arquivo. Para desfazer uma troca de perfil, salve os ajustes atuais antes de carregar outro.
 
 ## Resolução e qualidade
 
@@ -106,7 +106,7 @@ Perfis anteriores podem ser importados. As opções retiradas são ignoradas aut
 
 ### Fogo e iluminação (0.13.0)
 
-A seção **Fire and lighting** (*Fogo e iluminação*) complementa as fogueiras, tochas e outros fogos ambientais que o 117 HD já reconhece como luzes visíveis. O 117hd Extended lê posições, cores e intensidades existentes em tempo de renderização, sem alterar as luzes ou os modelos do 117 HD.
+A seção **Fire and lighting** (*Fogo e iluminação*) complementa as fogueiras, tochas e outros fogos ambientais que o 117 HD já reconhece como luzes visíveis. O HD Extended lê posições, cores e intensidades existentes em tempo de renderização, sem alterar as luzes ou os modelos do 117 HD.
 
 - **Luz do fogo** aumenta a iluminação quente na superfície próxima. **Sombras do fogo** reduz essa contribuição extra quando o raio encontra profundidade visível.
 - **Brilho das chamas** realça apenas os pixels quentes próximos dos emissores. **Distorção térmica**, **Brasas e faíscas** e **Fumaça** são efeitos discretos no ar acima das chamas visíveis.
@@ -125,13 +125,13 @@ Em **FPS do jogo → Modo de FPS** (*Game FPS → FPS mode*), escolha o comporta
 | V-Sync | Solicita sincronização com a atualização do monitor. |
 | Limitado · Limited | Mostra **Limite de FPS** (*FPS limit*), de 1 a 999, com valor inicial de 120. |
 
-O modo escolhido vale enquanto o 117hd Extended estiver ativo e preserva os valores salvos no 117 HD. Limites do driver, do sistema e de outros plugins ainda podem se aplicar. Com a geração de quadros ativa, o contador mostra a saída, que pode ultrapassar o limite do jogo. Por exemplo, com 60 FPS renderizados e geração 2×, a saída pode chegar a 120 FPS se a tela e o processamento acompanharem.
+O modo escolhido vale enquanto o HD Extended estiver ativo e preserva os valores salvos no 117 HD. Limites do driver, do sistema e de outros plugins ainda podem se aplicar. Com a geração de quadros ativa, o contador mostra a saída, que pode ultrapassar o limite do jogo. Por exemplo, com 60 FPS renderizados e geração 2×, a saída pode chegar a 120 FPS se a tela e o processamento acompanharem.
 
 Os ajustes de névoa e FPS entram nos perfis gráficos salvos e exportados. Trocar a predefinição de qualidade preserva esses ajustes.
 
 ## Como comparar
 
-Depois de encerrar a sessão atual, abra **RuneLite DEV** e procure **117hd Extended** nas configurações. Mantenha o 117 HD ligado. As alterações passam a valer durante o jogo.
+Depois de encerrar a sessão atual, abra **RuneLite DEV** e procure **HD Extended** nas configurações. Mantenha o 117 HD ligado. As alterações passam a valer durante o jogo.
 
 | Visualização | Resultado |
 | --- | --- |
@@ -142,7 +142,7 @@ Depois de encerrar a sessão atual, abra **RuneLite DEV** e procure **117hd Exte
 
 Use sempre o atalho existente **RuneLite DEV**. O plugin inicia e encerra o componente de vídeo em segundo plano, sem outro atalho, sem console adicional e sem injetar código ou DLLs no cliente. A instalação normal e o perfil HC permanecem separados. Mantenha esse fluxo nas próximas alterações do projeto.
 
-Abra **117hd Extended → Processamento externo → Ativar**. A primeira ativação é manual. Se deixar **Inicialização automática** ligada, o DEV lembra a escolha para a próxima abertura. A captura acompanha a janela do próprio DEV enquanto você joga, inclusive após Alt+Tab. Minimizar, ocultar a janela ou sair do jogo pausa a captura.
+Abra **HD Extended → Processamento externo → Ativar**. A primeira ativação é manual. Se deixar **Inicialização automática** ligada, o DEV lembra a escolha para a próxima abertura. A captura acompanha a janela do próprio DEV enquanto você joga, inclusive após Alt+Tab. Minimizar, ocultar a janela ou sair do jogo pausa a captura.
 
 | Configuração | Função |
 | --- | --- |
@@ -173,7 +173,7 @@ O componente solicita [captura sem borda ao Windows](https://learn.microsoft.com
 
 ### Água e traçado de raios
 
-Com o renderizador moderno do **117 HD** em perspectiva, abra **117hd Extended → Água**. Os controles independentes preservam os valores de reflexo já salvos.
+Com o renderizador moderno do **117 HD** em perspectiva, abra **HD Extended → Água**. Os controles independentes preservam os valores de reflexo já salvos.
 
 | Controle | Padrão | Efeito |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ Para medir o custo, use Normal na mesma posição e altere uma opção por vez. 
 
 O arquivo `hd-extended.log` registra `HD Extended presented` após o primeiro desenho bem-sucedido e quando os parâmetros mudam. O campo `depth=true` confirma o uso da profundidade para as sombras.
 
-O plugin 117 HD publicado atualmente precisa receber uma pequena integração para expor essa etapa a extensões. O cliente de teste registra uma revisão local do código do 117 HD com essa integração, junto ao 117hd Extended.
+O plugin 117 HD publicado atualmente precisa receber uma pequena integração para expor essa etapa a extensões. O cliente de teste registra uma revisão local do código do 117 HD com essa integração, junto ao HD Extended.
 
 ## Teste no Windows
 

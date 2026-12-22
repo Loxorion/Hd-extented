@@ -1,5 +1,6 @@
 package hdextended;
 
+import com.google.gson.Gson;
 import java.awt.Canvas;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
@@ -78,7 +79,7 @@ public class PresentationLifecycleTest {
 		when(manager.isPluginActive(plugin)).thenReturn(true);
 		when(manager.isPluginEnabled(base)).thenReturn(true);
 		var deps = java.util.Map.of("host", base, "plugins", manager, "client", client,
-			"settings", mock(ConfigManager.class), "overlays", mock(OverlayManager.class),
+			"gson", new Gson(), "settings", mock(ConfigManager.class), "overlays", mock(OverlayManager.class),
 			"notifier", mock(Notifier.class), "config", new HdExtendedConfig() {});
 		for (var dep : deps.entrySet()) {
 			var field = HdExtendedPlugin.class.getDeclaredField(dep.getKey());
